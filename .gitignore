@@ -1,0 +1,31 @@
+# Runtime & build artifacts
+.runtime/
+node_modules/
+dist/
+build/
+out/
+release/
+*.spec
+*.exe
+*.zip
+*.log
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Personal data / secrets (NEVER commit user cookies or local vault)
+.nocturne/
+vault.json
+cookies.json
+.env
+.env.*
+
+# Internal handover & OS junk
+handover/
+.DS_Store
+Thumbs.db
+desktop.ini

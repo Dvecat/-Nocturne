@@ -1,0 +1,310 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  font-family: 'Segoe UI Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Floating desktop lyric: always 100% transparent, pure text only */
+.lf-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  --lf-active: #ffffff;
+  --lf-unfilled: rgba(255, 255, 255, 0.42);
+  --lf-secondary: rgba(255, 255, 255, 0.72);
+}
+
+.lf-shell.is-unlocked:hover,
+.lf-shell.is-unlocked.is-hovered {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+
+.lf-shell.is-locked {
+  border-color: transparent;
+  background: transparent;
+}
+
+/* Compact capsule toolbar, centered above the lyric, fades in on hover only */
+.lf-toolbar {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: #1c1c20;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+  -webkit-app-region: no-drag;
+}
+
+.lf-shell.is-unlocked:hover .lf-toolbar,
+.lf-shell.is-unlocked.is-hovered .lf-toolbar,
+.lf-toolbar:hover {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.lf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+  -webkit-app-region: no-drag;
+}
+
+.lf-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.lf-btn:active {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+/* Locked mode: tiny circular unlock button above the lyric, shown on cursor proximity */
+.lf-unlock-btn {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  background: rgba(20, 20, 24, 0.72);
+  color: #ffffff;
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
+  -webkit-app-region: no-drag;
+}
+
+.lf-unlock-btn.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.lf-unlock-btn:hover {
+  background: rgba(30, 30, 36, 0.85);
+}
+
+.lf-unlock-btn:active {
+  transform: translateX(-50%) scale(0.94);
+}
+
+/* Toolbar dividers + palette swatches */
+.lf-divider {
+  width: 1px;
+  height: 12px;
+  margin: 0 4px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.lf-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px;
+  -webkit-app-region: no-drag;
+}
+
+.lf-swatch {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 50%;
+  background-clip: padding-box;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  -webkit-app-region: no-drag;
+}
+
+.lf-swatch:hover {
+  transform: scale(1.15);
+}
+
+.lf-swatch.is-active {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75);
+}
+
+/* Lyric stage: centered, draggable while unlocked, never clips text */
+.lf-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: center;
+  padding: 37px 14px 6px;
+  min-height: 0;
+  overflow: visible;
+}
+
+.lf-shell.is-unlocked .lf-stage {
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+
+/* Caption wrapper: fully transparent, no persistent box */
+.lf-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+/* Current line: 26px / 600, solid white base with per-character sweep colors */
+.lf-line-primary {
+  width: 100%;
+  max-width: 100%;
+  font-family: 'Segoe UI Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI',
+    sans-serif;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: visible;
+  transition: font-size 0.12s ease;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  -webkit-text-stroke: 0 !important;
+  background: none !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85) !important;
+}
+
+.lf-line-run {
+  display: inline-block;
+  white-space: pre;
+  animation: lf-line-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes lf-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lf-char {
+  display: inline;
+}
+
+.lf-line-primary.is-wrap {
+  white-space: normal;
+}
+
+.lf-line-primary.is-wrap .lf-line-run {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lf-plain-active {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  -webkit-text-stroke: 0 !important;
+  background: none !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85) !important;
+}
+
+/* Secondary line (translation / next line): 14px / 400, translucent white */
+.lf-line-secondary {
+  width: 100%;
+  max-width: 100%;
+  margin-top: 4px;
+  font-family: 'Segoe UI Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI',
+    sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.32;
+  letter-spacing: 0.01em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: visible;
+  transition: font-size 0.12s ease, opacity 0.15s ease;
+  color: rgba(255, 255, 255, 0.72) !important;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.72) !important;
+  -webkit-text-stroke: 0 !important;
+  background: none !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85) !important;
+}
+
+.lf-line-secondary.is-next-preview {
+  opacity: 0.85;
+}
+
+.lf-line-secondary.is-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
