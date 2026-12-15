@@ -305,9 +305,9 @@ async def win_drag(target: str = "main"):
 
 
 def _resize_loop(hwnd: int, edge: str, lock_aspect: bool) -> None:
-    """Smooth 8-direction frameless window resize; corner drags lock aspect ratio by default."""
+    """Smooth 8-direction frameless window resize; corner drags lock aspect ratio smoothly."""
     VK_LBUTTON = 0x01
-    MIN_W, MIN_H = 560, 480
+    MIN_W, MIN_H = 640, 460
     flags = 0x4 | 0x10  # SWP_NOZORDER | SWP_NOACTIVATE
     if user32.IsZoomed(hwnd):
         return
@@ -322,6 +322,9 @@ def _resize_loop(hwnd: int, edge: str, lock_aspect: bool) -> None:
     has_n = "n" in edge
     has_s = "s" in edge
     is_corner = (has_w or has_e) and (has_n or has_s)
+    sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    max_w = max(MIN_W, sw)
+    max_h = max(MIN_H, sh)
     deadline = time.time() + 30
     while user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000 and time.time() < deadline:
         pt = _Pt()
@@ -329,26 +332,24 @@ def _resize_loop(hwnd: int, edge: str, lock_aspect: bool) -> None:
         dx = pt.x - pt0.x
         dy = pt.y - pt0.y
 
-        new_w = w0 - dx if has_w else (w0 + dx if has_e else w0)
-        new_h = h0 - dy if has_n else (h0 + dy if has_s else h0)
-
         if lock_aspect and is_corner:
-            # Follow dominant axis delta while preserving aspect ratio
-            if abs(dx) >= abs(dy):
-                new_w = max(MIN_W, new_w)
+            # Smooth diagonal projection: zero abrupt jump when crossing 45 degrees
+            grow_x = -dx if has_w else dx
+            grow_y = -dy if has_n else dy
+            scale_h = (grow_x * ratio + grow_y) / (ratio * ratio + 1.0)
+            new_h = max(MIN_H, min(max_h, int(round(h0 + scale_h))))
+            new_w = int(round(new_h * ratio))
+            if new_w < MIN_W:
+                new_w = MIN_W
                 new_h = int(round(new_w / ratio))
-                if new_h < MIN_H:
-                    new_h = MIN_H
-                    new_w = int(round(new_h * ratio))
-            else:
-                new_h = max(MIN_H, new_h)
-                new_w = int(round(new_h * ratio))
-                if new_w < MIN_W:
-                    new_w = MIN_W
-                    new_h = int(round(new_w / ratio))
+            elif new_w > max_w:
+                new_w = max_w
+                new_h = int(round(new_w / ratio))
         else:
-            new_w = max(MIN_W, new_w)
-            new_h = max(MIN_H, new_h)
+            new_w = w0 - dx if has_w else (w0 + dx if has_e else w0)
+            new_h = h0 - dy if has_n else (h0 + dy if has_s else h0)
+            new_w = max(MIN_W, min(max_w, int(new_w)))
+            new_h = max(MIN_H, min(max_h, int(new_h)))
 
         new_x = rc0.right - new_w if has_w else rc0.left
         new_y = rc0.bottom - new_h if has_n else rc0.top
@@ -457,12 +458,8 @@ async def dispatch(method: str, a: list):
             (win.restore if zoomed else win.maximize)()
             state["maximized"] = not zoomed
         elif a[0] == "close":
-            # 关闭 = 收进后台：主窗口隐藏，音乐与桌面歌词继续跑。
-            # 真正退出走托盘菜单或 /api/instance/quit。
-            try:
-                user32.ShowWindow(_win_hwnd("main"), 0)  # SW_HIDE
-            except Exception:  # noqa: BLE001
-                pass
+            # 点击关闭按钮直接彻底退出并停止播放，不再留在后台放歌
+            _quit_app_soon()
         return None
     if method == "getAccounts":
         return await e.get_accounts()
@@ -666,10 +663,21 @@ async def instance_activate():
     return {"ok": True}
 
 
-@app.post("/api/instance/quit")
-async def instance_quit():
+def _quit_app_soon() -> None:
     def _bye() -> None:
-        time.sleep(0.25)
+        try:
+            if _tray_icon is not None:
+                _tray_icon.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        for key in ("lyric", "main"):
+            try:
+                w = state.get(key)
+                if w is not None:
+                    w.hide()
+            except Exception:  # noqa: BLE001
+                pass
+        time.sleep(0.12)
         try:
             cur = json.loads(INSTANCE_FILE.read_text(encoding="utf-8"))
             if int(cur.get("pid") or 0) == os.getpid():
@@ -679,6 +687,11 @@ async def instance_quit():
         os._exit(0)
 
     threading.Thread(target=_bye, daemon=True).start()
+
+
+@app.post("/api/instance/quit")
+async def instance_quit():
+    _quit_app_soon()
     return {"ok": True}
 
 
@@ -894,7 +907,7 @@ def main() -> None:
     sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
     base = f"http://127.0.0.1:{port}"
     state["main"] = webview.create_window(
-        MAIN_TITLE, f"{base}/app/main", width=1280, height=820, min_size=(560, 480),
+        MAIN_TITLE, f"{base}/app/main", width=1280, height=820, min_size=(640, 460),
         frameless=True, easy_drag=False, background_color="#07080B",
     )
     lyric_w = _lyric_width()
@@ -906,13 +919,9 @@ def main() -> None:
     )
 
     def _on_main_closing():
-        # 关闭按钮 / Alt+F4 / 任务栏「关闭窗口」= 收进后台，不退出：
-        # 继续放歌，桌面歌词继续滚动。真退出走托盘或 /api/instance/quit。
-        try:
-            user32.ShowWindow(_win_hwnd("main"), 0)  # SW_HIDE
-        except Exception:  # noqa: BLE001
-            pass
-        return False  # pywebview: 返回 False 表示取消这次关闭
+        # 关闭按钮 / Alt+F4 / 任务栏关闭 = 彻底退出并停止播放
+        _quit_app_soon()
+        return True
 
     state["main"].events.closing += _on_main_closing
 
