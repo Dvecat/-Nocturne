@@ -1,15 +1,44 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Disc, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
-import type { ImmersiveLyricsProps, LyricLine, LyricWord } from '../../../shared/types'
+import type { ImmersiveLyricsProps, LyricLine } from '../../../shared/types'
 import { findActiveLineIndex } from '../../../shared/lyricsParser'
+
+interface CharTiming {
+  ch: string
+  startMs: number
+  durMs: number
+}
 
 function clamp01(n: number): number {
   return n <= 0 ? 0 : n >= 1 ? 1 : n
 }
 
-function computeWordRatio(word: LyricWord, timeMs: number): number {
-  const dur = Math.max(1, word.durationMs)
-  return clamp01((timeMs - word.startMs) / dur)
+function buildCharTimings(line: LyricLine, fallbackEndMs: number): CharTiming[] {
+  if (line.words && line.words.length > 0) {
+    const list: CharTiming[] = []
+    for (const word of line.words) {
+      const chars = Array.from(word.text)
+      const total = chars.length || 1
+      const perChar = Math.max(1, word.durationMs) / total
+      for (let ci = 0; ci < chars.length; ci++) {
+        list.push({
+          ch: chars[ci],
+          startMs: word.startMs + ci * perChar,
+          durMs: perChar
+        })
+      }
+    }
+    return list
+  }
+  const chars = Array.from(line.text || '···')
+  const total = chars.length || 1
+  const lineDur = Math.max(300, line.durationMs || fallbackEndMs - line.timeMs)
+  const perChar = lineDur / total
+  return chars.map((ch, ci) => ({
+    ch,
+    startMs: line.timeMs + ci * perChar,
+    durMs: perChar
+  }))
 }
 
 function formatTime(ms: number): string {
@@ -38,31 +67,13 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
 }) => {
   const [showTranslation, setShowTranslation] = useState(true)
   const [mounted, setMounted] = useState(open)
-  const [smoothTimeMs, setSmoothTimeMs] = useState(currentTimeMs)
   const lineRefs = useRef<Array<HTMLDivElement | null>>([])
+  const charRefs = useRef<Array<HTMLSpanElement | null>>([])
   const userScrollingRef = useRef(false)
   const reboundTimerRef = useRef<number | null>(null)
   const activeIndexRef = useRef(-1)
   const anchorTimeRef = useRef(currentTimeMs)
   const anchorPerfRef = useRef(performance.now())
-
-  useEffect(() => {
-    anchorTimeRef.current = currentTimeMs
-    anchorPerfRef.current = performance.now()
-    setSmoothTimeMs(currentTimeMs)
-  }, [currentTimeMs])
-
-  useEffect(() => {
-    if (!open || !isPlaying) return
-    let rafId = 0
-    const tick = (now: number) => {
-      const elapsed = Math.max(0, now - anchorPerfRef.current)
-      setSmoothTimeMs(anchorTimeRef.current + Math.min(elapsed, 650))
-      rafId = window.requestAnimationFrame(tick)
-    }
-    rafId = window.requestAnimationFrame(tick)
-    return () => window.cancelAnimationFrame(rafId)
-  }, [open, isPlaying])
 
   const coverUrl = track?.coverUrl || ''
   const [bg, setBg] = useState<{ current: string; prev: string }>({
@@ -83,7 +94,7 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
   }, [open])
 
   const lines = lyrics?.lines ?? []
-  const activeIndex = findActiveLineIndex(lines, smoothTimeMs)
+  const activeIndex = findActiveLineIndex(lines, currentTimeMs)
   activeIndexRef.current = activeIndex
   const hasTranslation = lines.some((line) => Boolean(line.translation && line.translation.trim()))
   const effectiveDuration = durationMs > 0 ? durationMs : track?.durationMs ?? 0
@@ -91,6 +102,53 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
     effectiveDuration > 0
       ? Math.max(0, Math.min(100, (currentTimeMs / effectiveDuration) * 100))
       : 0
+
+  const activeLine = activeIndex >= 0 ? lines[activeIndex] : null
+  const nextLineTimeMs =
+    activeIndex >= 0 && lines[activeIndex + 1]
+      ? lines[activeIndex + 1].timeMs
+      : effectiveDuration || (activeLine ? activeLine.timeMs + 4000 : 4000)
+
+  const activeCharTimings = useMemo<CharTiming[]>(() => {
+    charRefs.current = []
+    if (!activeLine) return []
+    return buildCharTimings(activeLine, nextLineTimeMs)
+  }, [activeLine, nextLineTimeMs])
+
+  const paintSweepAt = useCallback(
+    (timeMs: number): void => {
+      for (let i = 0; i < activeCharTimings.length; i++) {
+        const el = charRefs.current[i]
+        if (!el) continue
+        const t = activeCharTimings[i]
+        const f = clamp01((timeMs - t.startMs) / t.durMs)
+        const alpha = 0.34 + 0.66 * f
+        el.style.color = `rgba(246, 247, 250, ${alpha.toFixed(3)})`
+        el.style.textShadow =
+          f > 0.08 ? `0 0 18px rgba(235, 240, 255, ${(0.24 * f).toFixed(2)})` : 'none'
+      }
+    },
+    [activeCharTimings]
+  )
+
+  useEffect(() => {
+    anchorTimeRef.current = currentTimeMs
+    anchorPerfRef.current = performance.now()
+    if (open) paintSweepAt(currentTimeMs)
+  }, [currentTimeMs, open, paintSweepAt])
+
+  // Zero-React-render 60fps karaoke sweep directly writing DOM styles
+  useEffect(() => {
+    if (!open || !isPlaying || activeCharTimings.length === 0) return
+    let rafId = 0
+    const tick = (now: number) => {
+      const elapsed = Math.max(0, now - anchorPerfRef.current)
+      paintSweepAt(anchorTimeRef.current + Math.min(elapsed, 650))
+      rafId = window.requestAnimationFrame(tick)
+    }
+    rafId = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [open, isPlaying, activeCharTimings, paintSweepAt])
 
   const scrollToActiveLine = (behavior: ScrollBehavior = 'smooth'): void => {
     const idx = activeIndexRef.current
@@ -154,46 +212,19 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
     onSeek(Math.round(ratio * effectiveDuration))
   }
 
-  const renderActiveLineSweep = (line: LyricLine, idx: number): React.ReactNode => {
-    const nextLine = lines[idx + 1]
-    const fallbackEnd = nextLine ? nextLine.timeMs : effectiveDuration || line.timeMs + 4000
-    const lineDur = Math.max(300, line.durationMs || fallbackEnd - line.timeMs)
-    const lineRatio = clamp01((smoothTimeMs - line.timeMs) / lineDur)
-
-    const makeChar = (key: React.Key, ch: string, frac: number): React.ReactNode => {
-      const f = clamp01(frac)
-      const alpha = 0.34 + 0.66 * f
-      const glow = (0.24 * f).toFixed(2)
-      return (
-        <span
-          key={key}
-          className="il-char"
-          style={{
-            color: `rgba(246, 247, 250, ${alpha.toFixed(3)})`,
-            textShadow: f > 0.08 ? `0 0 18px rgba(235, 240, 255, ${glow})` : 'none'
-          }}
-        >
-          {ch}
-        </span>
-      )
-    }
-
-    if (line.words && line.words.length > 0) {
-      const nodes: React.ReactNode[] = []
-      line.words.forEach((word, wi) => {
-        const ratio = computeWordRatio(word, smoothTimeMs)
-        const chars = Array.from(word.text)
-        const total = chars.length || 1
-        chars.forEach((ch, ci) => {
-          nodes.push(makeChar(`${wi}-${ci}`, ch, ratio * total - ci))
-        })
-      })
-      return nodes
-    }
-
-    const chars = Array.from(line.text || '···')
-    const total = chars.length || 1
-    return chars.map((ch, ci) => makeChar(ci, ch, lineRatio * total - ci))
+  const renderActiveLineSweep = (): React.ReactNode => {
+    return activeCharTimings.map((item, i) => (
+      <span
+        key={i}
+        ref={(el) => {
+          charRefs.current[i] = el
+        }}
+        className="il-char"
+        style={{ color: 'rgba(246, 247, 250, 0.34)' }}
+      >
+        {item.ch}
+      </span>
+    ))
   }
 
   return (
@@ -385,7 +416,7 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
                   onClick={() => onSeek(Math.max(0, line.timeMs))}
                 >
                   <div className="il-line-text">
-                    {isActive ? renderActiveLineSweep(line, idx) : line.text || '···'}
+                    {isActive ? renderActiveLineSweep() : line.text || '···'}
                   </div>
                   {showTranslation && line.translation && (
                     <div className="il-line-translation">{line.translation}</div>

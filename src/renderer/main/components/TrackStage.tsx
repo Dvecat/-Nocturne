@@ -43,6 +43,10 @@ function formatDuration(ms: number): string {
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
 }
 
+const ROW_HEIGHT = 52
+const VIRTUAL_OVERSCAN = 12
+const VIRTUAL_THRESHOLD = 60
+
 export const TrackStage: React.FC<TrackStageProps> = ({
   title,
   tracks,
@@ -65,7 +69,57 @@ export const TrackStage: React.FC<TrackStageProps> = ({
 }) => {
   const [openAddMenuUid, setOpenAddMenuUid] = useState<string | null>(null)
   const [brokenCovers, setBrokenCovers] = useState<Record<string, boolean>>({})
+  const [visibleRange, setVisibleRange] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: 60
+  })
   const menuAnchorRef = useRef<HTMLDivElement | null>(null)
+  const stageRef = useRef<HTMLElement | null>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
+
+  const useVirtual = tracks.length > VIRTUAL_THRESHOLD
+
+  useEffect(() => {
+    setBrokenCovers({})
+    if (stageRef.current) {
+      stageRef.current.scrollTop = 0
+    }
+  }, [title])
+
+  useEffect(() => {
+    if (!useVirtual) return
+    const stage = stageRef.current
+    if (!stage) return
+
+    let rafId = 0
+    const computeRange = () => {
+      rafId = 0
+      const listTop = listRef.current ? listRef.current.offsetTop : 180
+      const scrollTop = Math.max(0, stage.scrollTop - listTop)
+      const viewH = stage.clientHeight || 680
+      const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - VIRTUAL_OVERSCAN)
+      const end = Math.min(
+        tracks.length,
+        Math.ceil((scrollTop + viewH) / ROW_HEIGHT) + VIRTUAL_OVERSCAN
+      )
+      setVisibleRange((prev) =>
+        prev.start === start && prev.end === end ? prev : { start, end }
+      )
+    }
+
+    const onScrollOrResize = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(computeRange)
+    }
+
+    computeRange()
+    stage.addEventListener('scroll', onScrollOrResize, { passive: true })
+    window.addEventListener('resize', onScrollOrResize)
+    return () => {
+      stage.removeEventListener('scroll', onScrollOrResize)
+      window.removeEventListener('resize', onScrollOrResize)
+      if (rafId) window.cancelAnimationFrame(rafId)
+    }
+  }, [useVirtual, tracks.length])
 
   useEffect(() => {
     const onOutside = (e: MouseEvent): void => {
@@ -109,7 +163,7 @@ export const TrackStage: React.FC<TrackStageProps> = ({
   }
 
   return (
-    <main className="track-stage">
+    <main className="track-stage" ref={stageRef}>
       <div className="stage-head">
         <div className="stage-cover">
           {headCover && !headCoverBroken ? (
@@ -164,8 +218,21 @@ export const TrackStage: React.FC<TrackStageProps> = ({
           <span className="stage-empty-sub">搜索歌曲并添加到歌单</span>
         </div>
       ) : (
-        <div className="track-list">
-          {tracks.map((track, idx) => {
+        <div
+          className="track-list"
+          ref={listRef}
+          style={
+            useVirtual
+              ? {
+                  paddingTop: visibleRange.start * ROW_HEIGHT,
+                  paddingBottom: Math.max(0, tracks.length - visibleRange.end) * ROW_HEIGHT
+                }
+              : undefined
+          }
+        >
+          {(useVirtual ? tracks.slice(visibleRange.start, visibleRange.end) : tracks).map(
+            (track, localIdx) => {
+              const idx = useVirtual ? visibleRange.start + localIdx : localIdx
             const isActive = currentTrack?.uid === track.uid
             const isLiked = likedUids.has(track.uid) || Boolean(track.liked)
             const isMenuOpen = openAddMenuUid === track.uid

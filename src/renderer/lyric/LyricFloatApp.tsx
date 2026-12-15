@@ -144,7 +144,6 @@ function loadSweepMode(): SweepMode {
 export const LyricFloatApp: React.FC = () => {
   const [cfg, setCfg] = useState<DesktopLyricConfig>(DEFAULT_CONFIG)
   const [playback, setPlayback] = useState<PlaybackSyncState | null>(null)
-  const [smoothTimeMs, setSmoothTimeMs] = useState<number>(0)
   const [isToolbarHovered, setIsToolbarHovered] = useState<boolean>(false)
   const [viewportW, setViewportW] = useState<number>(
     typeof window !== 'undefined' ? window.innerWidth : 900
@@ -165,7 +164,9 @@ export const LyricFloatApp: React.FC = () => {
   })
   const stageRef = useRef<HTMLElement | null>(null)
   const captionRef = useRef<HTMLDivElement | null>(null)
+  const charRefs = useRef<Array<HTMLSpanElement | null>>([])
   const highlightRef = useRef<string>('#FFFFFF')
+  const highlightRgbRef = useRef<Rgb>({ r: 255, g: 255, b: 255 })
   const coverColorCacheRef = useRef<Record<string, string>>({})
 
   // Initial config fetch + IPC listeners
@@ -193,12 +194,24 @@ export const LyricFloatApp: React.FC = () => {
     })
 
     const unsubPlayback = api.onPlaybackState((state) => {
-      setPlayback(state)
       timeAnchorRef.current = {
         baseMs: state.currentTimeMs,
         stamp: performance.now()
       }
-      setSmoothTimeMs(state.currentTimeMs)
+      // Only trigger React state update when track, play state, or lyric line actually changes
+      setPlayback((prev) => {
+        if (
+          prev &&
+          prev.isPlaying === state.isPlaying &&
+          prev.track?.uid === state.track?.uid &&
+          prev.currentLine?.timeMs === state.currentLine?.timeMs &&
+          prev.currentLine?.text === state.currentLine?.text &&
+          prev.nextLine?.timeMs === state.nextLine?.timeMs
+        ) {
+          return prev
+        }
+        return state
+      })
     })
 
     return () => {
@@ -219,18 +232,83 @@ export const LyricFloatApp: React.FC = () => {
   const isPlaying = Boolean(playback?.isPlaying)
   const hasWordTiming = Boolean(currentLine?.words && currentLine.words.length > 0)
 
-  // 60fps interpolation between main-window timeupdate broadcasts (smooth for every line)
+  const charTimings = useMemo(() => {
+    charRefs.current = []
+    if (!currentLine) return [] as Array<{ ch: string; startMs: number; durMs: number }>
+    if (hasWordTiming && currentLine.words) {
+      const list: Array<{ ch: string; startMs: number; durMs: number }> = []
+      for (const word of currentLine.words) {
+        const chars = Array.from(word.text)
+        const total = chars.length || 1
+        const perChar = Math.max(1, word.durationMs) / total
+        for (let ci = 0; ci < chars.length; ci++) {
+          list.push({
+            ch: chars[ci],
+            startMs: word.startMs + ci * perChar,
+            durMs: perChar
+          })
+        }
+      }
+      return list
+    }
+    const chars = Array.from(currentLine.text || '···')
+    const total = chars.length || 1
+    const start = currentLine.timeMs ?? 0
+    const end =
+      nextLine?.timeMs ??
+      start + (currentLine.durationMs && currentLine.durationMs > 0 ? currentLine.durationMs : 4200)
+    const lineDur = Math.max(300, end - start)
+    const perChar = lineDur / total
+    return chars.map((ch, ci) => ({
+      ch,
+      startMs: start + ci * perChar,
+      durMs: perChar
+    }))
+  }, [currentLine, nextLine, hasWordTiming])
+
+  const paintFloatSweep = useCallback(
+    (timeMs: number) => {
+      const rgb = highlightRgbRef.current
+      for (let i = 0; i < charTimings.length; i++) {
+        const el = charRefs.current[i]
+        if (!el) continue
+        const t = charTimings[i]
+        const f = clamp01((timeMs - t.startMs) / t.durMs)
+        const alpha = UNSUNG_ALPHA + (1 - UNSUNG_ALPHA) * f
+        const r = Math.round(255 + (rgb.r - 255) * f)
+        const g = Math.round(255 + (rgb.g - 255) * f)
+        const b = Math.round(255 + (rgb.b - 255) * f)
+        const color = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
+        el.style.color = color
+        el.style.webkitTextFillColor = color
+        el.style.textShadow = `0 0 ${(8 * f).toFixed(1)}px rgba(${rgb.r}, ${rgb.g}, ${
+          rgb.b
+        }, ${(0.25 * f).toFixed(2)}), 0 1px 4px rgba(0, 0, 0, 0.85)`
+      }
+    },
+    [charTimings]
+  )
+
   useEffect(() => {
-    if (!isPlaying) return
+    highlightRgbRef.current = parseHexColor(highlightColor) ?? { r: 255, g: 255, b: 255 }
+    paintFloatSweep(timeAnchorRef.current.baseMs)
+  }, [highlightColor, paintFloatSweep])
+
+  // Zero-React-render 60fps interpolation directly updating character DOM nodes
+  useEffect(() => {
+    if (!cfg.visible || !isPlaying || charTimings.length === 0) {
+      paintFloatSweep(timeAnchorRef.current.baseMs)
+      return
+    }
     let rafId = 0
     const tick = () => {
-      const delta = Math.min(380, Math.max(0, performance.now() - timeAnchorRef.current.stamp))
-      setSmoothTimeMs(timeAnchorRef.current.baseMs + delta)
+      const delta = Math.min(420, Math.max(0, performance.now() - timeAnchorRef.current.stamp))
+      paintFloatSweep(timeAnchorRef.current.baseMs + delta)
       rafId = window.requestAnimationFrame(tick)
     }
     rafId = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(rafId)
-  }, [isPlaying])
+  }, [cfg.visible, isPlaying, charTimings, paintFloatSweep])
 
   // Locked mode: the lyric window is click-through, so ask the native poller whether
   // the global cursor is over the lyric text (or in the 36px band above it).
@@ -419,42 +497,8 @@ export const LyricFloatApp: React.FC = () => {
     )
   }, [primaryText, secondaryText, cfg.fontSize, cfg.visible, viewportW])
 
-  // Current line progress when there are no word-level timestamps
-  const lineRatio = useMemo(() => {
-    if (!currentLine) return 1
-    const start = currentLine.timeMs ?? 0
-    const end =
-      nextLine?.timeMs ??
-      start + (currentLine.durationMs && currentLine.durationMs > 0 ? currentLine.durationMs : 4200)
-    if (end <= start) return 1
-    return clamp01((smoothTimeMs - start) / (end - start))
-  }, [currentLine, nextLine, smoothTimeMs])
-
   if (!cfg.visible) {
     return null
-  }
-
-  const highlightRgb = parseHexColor(highlightColor) ?? { r: 255, g: 255, b: 255 }
-
-  const makeChar = (key: React.Key, ch: string, frac: number): React.ReactNode => {
-    const f = clamp01(frac)
-    const alpha = UNSUNG_ALPHA + (1 - UNSUNG_ALPHA) * f
-    const r = Math.round(255 + (highlightRgb.r - 255) * f)
-    const g = Math.round(255 + (highlightRgb.g - 255) * f)
-    const b = Math.round(255 + (highlightRgb.b - 255) * f)
-    const color = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
-    const style: React.CSSProperties = {
-      color,
-      WebkitTextFillColor: color,
-      textShadow: `0 0 ${(8 * f).toFixed(1)}px rgba(${highlightRgb.r}, ${highlightRgb.g}, ${
-        highlightRgb.b
-      }, ${(0.25 * f).toFixed(2)}), 0 1px 4px rgba(0, 0, 0, 0.85)`
-    }
-    return (
-      <span key={key} className="lf-char" style={style}>
-        {ch}
-      </span>
-    )
   }
 
   const renderCurrentText = (): React.ReactNode => {
@@ -468,21 +512,22 @@ export const LyricFloatApp: React.FC = () => {
         </span>
       )
     }
-    if (hasWordTiming && currentLine.words) {
-      const nodes: React.ReactNode[] = []
-      currentLine.words.forEach((word, wi) => {
-        const ratio = computeWordRatio(word, smoothTimeMs)
-        const chars = Array.from(word.text)
-        const total = chars.length || 1
-        chars.forEach((ch, ci) => {
-          nodes.push(makeChar(`${wi}-${ci}`, ch, ratio * total - ci))
-        })
-      })
-      return nodes
-    }
-    const chars = Array.from(currentLine.text || '···')
-    const total = chars.length || 1
-    return chars.map((ch, ci) => makeChar(ci, ch, lineRatio * total - ci))
+    return charTimings.map((item, i) => (
+      <span
+        key={i}
+        ref={(el) => {
+          charRefs.current[i] = el
+        }}
+        className="lf-char"
+        style={{
+          color: `rgba(255, 255, 255, ${UNSUNG_ALPHA})`,
+          WebkitTextFillColor: `rgba(255, 255, 255, ${UNSUNG_ALPHA})`,
+          textShadow: '0 1px 4px rgba(0, 0, 0, 0.85)'
+        }}
+      >
+        {item.ch}
+      </span>
+    ))
   }
 
   const lineKey = !playback?.track
