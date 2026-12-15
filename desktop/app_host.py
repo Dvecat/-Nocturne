@@ -371,23 +371,9 @@ def _apply_lyric_config(cfg: dict) -> None:
     if not win:
         return
     try:
-        hwnd = _win_hwnd("lyric")
-        font_size = int(cfg.get("fontSize") or 26)
-        dual_line = bool(cfg.get("dualLine", True))
-        target_h = max(LYRIC_H, int((92 if dual_line else 76) + font_size * 2.2))
-        if hwnd:
-            rc = _Rect()
-            if user32.GetWindowRect(hwnd, ctypes.byref(rc)):
-                cur_w = max(480, rc.right - rc.left)
-                cur_h = rc.bottom - rc.top
-                if abs(cur_h - target_h) > 4:
-                    new_top = max(0, rc.bottom - target_h)
-                    user32.SetWindowPos(
-                        hwnd, HWND_TOPMOST, rc.left, new_top, cur_w, target_h, SWP_NOACTIVATE
-                    )
         if cfg.get("visible"):
             win.show()
-            _ensure_topmost(hwnd)
+            _ensure_topmost(_win_hwnd("lyric"))
         else:
             win.hide()
     except Exception as exc:  # noqa: BLE001
