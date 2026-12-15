@@ -1032,9 +1032,26 @@ export const App: React.FC = () => {
     searchResults
   ])
 
+  const [isCompact, setIsCompact] = useState<boolean>(() => window.innerWidth <= 860)
+  const [compactSidebarOpen, setCompactSidebarOpen] = useState(false)
+
+  useEffect(() => {
+    const onResize = (): void => {
+      const compact = window.innerWidth <= 860
+      setIsCompact(compact)
+      if (!compact) {
+        setCompactSidebarOpen(false)
+      }
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
   return (
     <div
-      className="nocturne-shell"
+      className={`nocturne-shell ${isCompact ? 'is-compact' : ''} ${
+        isCompact && compactSidebarOpen ? 'is-sidebar-drawer-open' : ''
+      }`}
       style={{ '--cover-accent': coverAccent } as React.CSSProperties}
     >
       <div className="nocturne-ambient" aria-hidden="true">
@@ -1092,6 +1109,9 @@ export const App: React.FC = () => {
         onClearSearch={handleClearSearch}
         onLogin={(platform) => void handleLogin(platform)}
         onLogout={(platform) => void handleLogout(platform)}
+        showSidebarToggle={isCompact}
+        sidebarOpen={compactSidebarOpen}
+        onToggleSidebar={() => setCompactSidebarOpen((prev) => !prev)}
       />
 
       {vipFallbackBannerTrack && (
@@ -1140,12 +1160,21 @@ export const App: React.FC = () => {
 
       {/* Sidebar + content */}
       <div className="nocturne-body">
+        {isCompact && compactSidebarOpen && (
+          <div
+            className="sidebar-drawer-backdrop"
+            onClick={() => setCompactSidebarOpen(false)}
+          />
+        )}
         <Sidebar
           activeView={activeView}
           playlists={playlists}
           accounts={accounts}
           isRefreshingPlaylists={isRefreshingPlaylists}
-          onSelectView={handleSelectView}
+          onSelectView={(viewId) => {
+            handleSelectView(viewId)
+            setCompactSidebarOpen(false)
+          }}
           onRefreshPlaylists={() => void refreshPlaylists()}
           onCreateMixedPlaylist={handleCreateMixedPlaylist}
           onRenamePlaylist={handleRenamePlaylist}

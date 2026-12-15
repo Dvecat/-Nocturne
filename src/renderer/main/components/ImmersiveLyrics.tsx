@@ -40,6 +40,9 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
   const [mounted, setMounted] = useState(open)
   const [smoothTimeMs, setSmoothTimeMs] = useState(currentTimeMs)
   const lineRefs = useRef<Array<HTMLDivElement | null>>([])
+  const userScrollingRef = useRef(false)
+  const reboundTimerRef = useRef<number | null>(null)
+  const activeIndexRef = useRef(-1)
   const anchorTimeRef = useRef(currentTimeMs)
   const anchorPerfRef = useRef(performance.now())
 
@@ -81,6 +84,7 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
 
   const lines = lyrics?.lines ?? []
   const activeIndex = findActiveLineIndex(lines, smoothTimeMs)
+  activeIndexRef.current = activeIndex
   const hasTranslation = lines.some((line) => Boolean(line.translation && line.translation.trim()))
   const effectiveDuration = durationMs > 0 ? durationMs : track?.durationMs ?? 0
   const progressPercent =
@@ -88,12 +92,44 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
       ? Math.max(0, Math.min(100, (currentTimeMs / effectiveDuration) * 100))
       : 0
 
-  useEffect(() => {
-    if (!open || activeIndex < 0) return
-    const el = lineRefs.current[activeIndex]
+  const scrollToActiveLine = (behavior: ScrollBehavior = 'smooth'): void => {
+    const idx = activeIndexRef.current
+    if (idx < 0) return
+    const el = lineRefs.current[idx]
     if (el) {
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      el.scrollIntoView({ block: 'center', behavior })
     }
+  }
+
+  const handleUserScrollActivity = (): void => {
+    userScrollingRef.current = true
+    if (reboundTimerRef.current !== null) {
+      window.clearTimeout(reboundTimerRef.current)
+    }
+    reboundTimerRef.current = window.setTimeout(() => {
+      userScrollingRef.current = false
+      scrollToActiveLine('smooth')
+    }, 2400)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (reboundTimerRef.current !== null) {
+        window.clearTimeout(reboundTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    userScrollingRef.current = false
+    const raf = window.requestAnimationFrame(() => scrollToActiveLine('smooth'))
+    return () => window.cancelAnimationFrame(raf)
+  }, [open, track?.uid])
+
+  useEffect(() => {
+    if (!open || activeIndex < 0 || userScrollingRef.current) return
+    scrollToActiveLine('smooth')
   }, [activeIndex, open])
 
   useEffect(() => {
@@ -324,7 +360,12 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
           </div>
         </aside>
 
-        <section className="il-lyrics">
+        <section
+          className="il-lyrics"
+          onWheel={handleUserScrollActivity}
+          onTouchMove={handleUserScrollActivity}
+          onPointerDown={handleUserScrollActivity}
+        >
           {lines.length === 0 ? (
             <div className="il-empty">{track ? '暂无歌词' : '未播放'}</div>
           ) : (

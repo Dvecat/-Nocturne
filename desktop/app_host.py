@@ -304,6 +304,71 @@ async def win_drag(target: str = "main"):
     return {"ok": bool(hwnd)}
 
 
+def _resize_loop(hwnd: int, edge: str, lock_aspect: bool) -> None:
+    """Smooth 8-direction frameless window resize; corner drags lock aspect ratio by default."""
+    VK_LBUTTON = 0x01
+    MIN_W, MIN_H = 560, 480
+    flags = 0x4 | 0x10  # SWP_NOZORDER | SWP_NOACTIVATE
+    if user32.IsZoomed(hwnd):
+        return
+    pt0, rc0 = _Pt(), _Rect()
+    user32.GetCursorPos(ctypes.byref(pt0))
+    user32.GetWindowRect(hwnd, ctypes.byref(rc0))
+    w0 = max(MIN_W, rc0.right - rc0.left)
+    h0 = max(MIN_H, rc0.bottom - rc0.top)
+    ratio = w0 / float(h0)
+    has_w = "w" in edge
+    has_e = "e" in edge
+    has_n = "n" in edge
+    has_s = "s" in edge
+    is_corner = (has_w or has_e) and (has_n or has_s)
+    deadline = time.time() + 30
+    while user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000 and time.time() < deadline:
+        pt = _Pt()
+        user32.GetCursorPos(ctypes.byref(pt))
+        dx = pt.x - pt0.x
+        dy = pt.y - pt0.y
+
+        new_w = w0 - dx if has_w else (w0 + dx if has_e else w0)
+        new_h = h0 - dy if has_n else (h0 + dy if has_s else h0)
+
+        if lock_aspect and is_corner:
+            # Follow dominant axis delta while preserving aspect ratio
+            if abs(dx) >= abs(dy):
+                new_w = max(MIN_W, new_w)
+                new_h = int(round(new_w / ratio))
+                if new_h < MIN_H:
+                    new_h = MIN_H
+                    new_w = int(round(new_h * ratio))
+            else:
+                new_h = max(MIN_H, new_h)
+                new_w = int(round(new_h * ratio))
+                if new_w < MIN_W:
+                    new_w = MIN_W
+                    new_h = int(round(new_w / ratio))
+        else:
+            new_w = max(MIN_W, new_w)
+            new_h = max(MIN_H, new_h)
+
+        new_x = rc0.right - new_w if has_w else rc0.left
+        new_y = rc0.bottom - new_h if has_n else rc0.top
+        user32.SetWindowPos(hwnd, 0, int(new_x), int(new_y), int(new_w), int(new_h), flags)
+        time.sleep(0.008)
+
+
+@app.post("/api/win/resize")
+async def win_resize(edge: str = "se", aspect: int = 1):
+    clean_edge = edge.lower().strip()
+    if clean_edge not in ("n", "s", "e", "w", "ne", "nw", "se", "sw"):
+        return {"ok": False}
+    hwnd = _win_hwnd("main")
+    if hwnd:
+        threading.Thread(
+            target=_resize_loop, args=(hwnd, clean_edge, bool(aspect)), daemon=True
+        ).start()
+    return {"ok": bool(hwnd)}
+
+
 @app.get("/api/win/debug")
 async def win_debug(target: str = "main", dx: int = 0, dy: int = 0):
     hwnd = _win_hwnd(target)
@@ -829,7 +894,7 @@ def main() -> None:
     sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
     base = f"http://127.0.0.1:{port}"
     state["main"] = webview.create_window(
-        MAIN_TITLE, f"{base}/app/main", width=1280, height=820, min_size=(1020, 660),
+        MAIN_TITLE, f"{base}/app/main", width=1280, height=820, min_size=(560, 480),
         frameless=True, easy_drag=False, background_color="#07080B",
     )
     lyric_w = _lyric_width()

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { LogOut, Minus, RefreshCw, Search, Square, X } from 'lucide-react'
+import { LogOut, Minus, PanelLeft, RefreshCw, Search, Square, X } from 'lucide-react'
 import type { AccountStatus, PlatformId } from '../../../shared/types'
 
 export type SearchMode = 'merged' | PlatformId
@@ -15,6 +15,9 @@ export interface TitleBarProps {
   onClearSearch: () => void
   onLogin: (platform: PlatformId) => void
   onLogout: (platform: PlatformId) => void
+  showSidebarToggle?: boolean
+  sidebarOpen?: boolean
+  onToggleSidebar?: () => void
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({
@@ -27,7 +30,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onSearchModeChange,
   onClearSearch,
   onLogin,
-  onLogout
+  onLogout,
+  showSidebarToggle = false,
+  sidebarOpen = false,
+  onToggleSidebar
 }) => {
   const [openMenuPlatform, setOpenMenuPlatform] = useState<PlatformId | null>(null)
   const menuWrapRef = useRef<HTMLDivElement | null>(null)
@@ -160,6 +166,17 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   return (
     <header className="titlebar">
       <div className="titlebar-left">
+        {showSidebarToggle && (
+          <button
+            type="button"
+            className={`titlebar-sidebar-toggle ${sidebarOpen ? 'is-active' : ''}`}
+            onClick={onToggleSidebar}
+            title={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
+            aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
+          >
+            <PanelLeft size={15} strokeWidth={1.7} />
+          </button>
+        )}
         <span className="titlebar-brand">Nocturne</span>
       </div>
 

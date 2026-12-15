@@ -107,6 +107,38 @@ LOADER_JS = r"""
     return mod.exports;
   }
 
+  // 8-direction frameless edge/corner resize for main window (corners lock aspect ratio by default)
+  if (KIND === 'main') {
+    var EDGE_MARGIN = 7;
+    var CURSORS = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' };
+    function hitEdge(x, y) {
+      var w = window.innerWidth, h = window.innerHeight;
+      var n = y <= EDGE_MARGIN, s = y >= h - EDGE_MARGIN, l = x <= EDGE_MARGIN, r = x >= w - EDGE_MARGIN;
+      if (n && l) return 'nw';
+      if (n && r) return 'ne';
+      if (s && l) return 'sw';
+      if (s && r) return 'se';
+      if (n) return 'n';
+      if (s) return 's';
+      if (l) return 'w';
+      if (r) return 'e';
+      return '';
+    }
+    document.addEventListener('mousemove', function (e) {
+      var edge = hitEdge(e.clientX, e.clientY);
+      document.documentElement.style.cursor = edge ? CURSORS[edge] : '';
+    }, true);
+    document.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      var edge = hitEdge(e.clientX, e.clientY);
+      if (!edge) return;
+      var isCorner = edge.length === 2;
+      fetch('/api/win/resize?edge=' + edge + '&aspect=' + (isCorner ? '1' : '0'), { method: 'POST' });
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+  }
+
   // Native window dragging for elements styled with -webkit-app-region: drag
   document.addEventListener('mousedown', function (e) {
     if (e.button !== 0) return;
