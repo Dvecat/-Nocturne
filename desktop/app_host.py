@@ -899,20 +899,21 @@ def _cover_palette(url: str) -> tuple[str, str]:
         buckets: dict[int, float] = {}
         for r, g, b in pixels:
             hue, sat, val = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-            if sat < 0.18 or val < 0.12 or val > 0.96:
+            if sat < 0.12 or val < 0.12 or val > 0.995:
                 continue
             chromatic_pixels += 1
             weight = sat * (0.35 + val)
             idx = int(hue * 36) % 36
             buckets[idx] = buckets.get(idx, 0.0) + weight
-        # Monochrome / B&W / ultra-low-saturation covers: never emit white fog; use warm charcoal-amber
-        if buckets and (chromatic_pixels / total_pixels) >= 0.04:
+        # Monochrome / B&W covers: never emit white fog; use warm charcoal-amber,
+        # while allowing delicate pastel line-art on white backgrounds (>= 0.5% chromatic pixels)
+        if buckets and (chromatic_pixels / total_pixels) >= 0.005:
             idx = max(buckets, key=buckets.get)
             ar = ag = ab = 0.0
             count = 0.0
             for r, g, b in pixels:
                 hue, sat, val = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-                if sat < 0.18 or val < 0.12 or val > 0.96:
+                if sat < 0.12 or val < 0.12 or val > 0.995:
                     continue
                 if int(hue * 36) % 36 == idx:
                     ar += r
