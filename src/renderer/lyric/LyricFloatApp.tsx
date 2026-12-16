@@ -24,23 +24,25 @@ const DEFAULT_CONFIG: DesktopLyricConfig = {
 
 const FONT_FAMILY =
   "'Segoe UI Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif"
-const PRIMARY_WEIGHT = 600
-const PRIMARY_LETTER_SPACING = 0.04
+const PRIMARY_WEIGHT = 500
+const PRIMARY_LETTER_SPACING = 0.055
 const SECONDARY_WEIGHT = 400
-const SECONDARY_LETTER_SPACING = 0.01
+const SECONDARY_LETTER_SPACING = 0.02
 const PRIMARY_BASE_SIZE = 26
 const SECONDARY_BASE_SIZE = 14
 const PRIMARY_MIN_SIZE = 12
 const SECONDARY_MIN_SIZE = 10
-const UNSUNG_ALPHA = 0.45
+const UNSUNG_ALPHA = 0.54
+const SUNG_ALPHA = 0.92
+const SUBTLE_DARK_SHADOW = '0 1px 3px rgba(0, 0, 0, 0.78), 0 2px 10px rgba(0, 0, 0, 0.42)'
 
 type SweepMode = 'cover' | 'champagne' | 'ice' | 'white'
 
 const SWEEP_STORAGE_KEY = 'nocturne.lyric.sweepColor'
 const PRESET_COLORS: Record<Exclude<SweepMode, 'cover'>, string> = {
-  champagne: '#F3DFC1',
-  ice: '#B8DCFF',
-  white: '#FFFFFF'
+  champagne: '#DECBB2',
+  ice: '#B2C6DA',
+  white: '#E6E6EA'
 }
 const COLOR_MODES: Array<{ id: SweepMode; label: string }> = [
   { id: 'cover', label: '封面流光（动态取色）' },
@@ -154,8 +156,8 @@ export const LyricFloatApp: React.FC = () => {
     wrap: false
   })
   const [sweepMode, setSweepMode] = useState<SweepMode>(loadSweepMode)
-  const [coverColor, setCoverColor] = useState<string>('#FFFFFF')
-  const [highlightColor, setHighlightColor] = useState<string>('#FFFFFF')
+  const [coverColor, setCoverColor] = useState<string>('#D6C8BA')
+  const [highlightColor, setHighlightColor] = useState<string>('#D6C8BA')
   const [unlockHover, setUnlockHover] = useState<boolean>(false)
 
   const timeAnchorRef = useRef<{ baseMs: number; stamp: number }>({
@@ -165,8 +167,8 @@ export const LyricFloatApp: React.FC = () => {
   const stageRef = useRef<HTMLElement | null>(null)
   const captionRef = useRef<HTMLDivElement | null>(null)
   const charRefs = useRef<Array<HTMLSpanElement | null>>([])
-  const highlightRef = useRef<string>('#FFFFFF')
-  const highlightRgbRef = useRef<Rgb>({ r: 255, g: 255, b: 255 })
+  const highlightRef = useRef<string>('#D6C8BA')
+  const highlightRgbRef = useRef<Rgb>({ r: 214, g: 200, b: 186 })
   const coverColorCacheRef = useRef<Record<string, string>>({})
 
   // Initial config fetch + IPC listeners
@@ -274,16 +276,14 @@ export const LyricFloatApp: React.FC = () => {
         if (!el) continue
         const t = charTimings[i]
         const f = clamp01((timeMs - t.startMs) / t.durMs)
-        const alpha = UNSUNG_ALPHA + (1 - UNSUNG_ALPHA) * f
-        const r = Math.round(255 + (rgb.r - 255) * f)
-        const g = Math.round(255 + (rgb.g - 255) * f)
-        const b = Math.round(255 + (rgb.b - 255) * f)
+        const alpha = UNSUNG_ALPHA + (SUNG_ALPHA - UNSUNG_ALPHA) * f
+        const r = Math.round(244 + (rgb.r - 244) * f)
+        const g = Math.round(244 + (rgb.g - 244) * f)
+        const b = Math.round(246 + (rgb.b - 246) * f)
         const color = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
         el.style.color = color
         el.style.webkitTextFillColor = color
-        el.style.textShadow = `0 0 ${(8 * f).toFixed(1)}px rgba(${rgb.r}, ${rgb.g}, ${
-          rgb.b
-        }, ${(0.25 * f).toFixed(2)}), 0 1px 4px rgba(0, 0, 0, 0.85)`
+        el.style.textShadow = SUBTLE_DARK_SHADOW
       }
     },
     [charTimings]
@@ -385,7 +385,7 @@ export const LyricFloatApp: React.FC = () => {
     let rafId = 0
     const started = performance.now()
     const tick = (now: number) => {
-      const progress = clamp01((now - started) / 550)
+      const progress = clamp01((now - started) / 1500)
       const eased = 1 - Math.pow(1 - progress, 3)
       const rgb: Rgb = {
         r: fromRgb.r + (toRgb.r - fromRgb.r) * eased,
@@ -520,9 +520,9 @@ export const LyricFloatApp: React.FC = () => {
         }}
         className="lf-char"
         style={{
-          color: `rgba(255, 255, 255, ${UNSUNG_ALPHA})`,
-          WebkitTextFillColor: `rgba(255, 255, 255, ${UNSUNG_ALPHA})`,
-          textShadow: '0 1px 4px rgba(0, 0, 0, 0.85)'
+          color: `rgba(244, 244, 246, ${UNSUNG_ALPHA})`,
+          WebkitTextFillColor: `rgba(244, 244, 246, ${UNSUNG_ALPHA})`,
+          textShadow: SUBTLE_DARK_SHADOW
         }}
       >
         {item.ch}

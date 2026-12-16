@@ -122,10 +122,14 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
         if (!el) continue
         const t = activeCharTimings[i]
         const f = clamp01((timeMs - t.startMs) / t.durMs)
-        const alpha = 0.34 + 0.66 * f
-        el.style.color = `rgba(246, 247, 250, ${alpha.toFixed(3)})`
-        el.style.textShadow =
-          f > 0.08 ? `0 0 18px rgba(235, 240, 255, ${(0.24 * f).toFixed(2)})` : 'none'
+        const alpha = 0.28 + 0.66 * f
+        if (f <= 0.01) {
+          el.style.color = 'rgba(244, 244, 246, 0.28)'
+        } else {
+          const mixPct = Math.round(36 * f)
+          el.style.color = `color-mix(in srgb, var(--cover-accent, #D6C8BA) ${mixPct}%, rgba(244, 244, 246, ${alpha.toFixed(3)}))`
+        }
+        el.style.textShadow = 'none'
       }
     },
     [activeCharTimings]
@@ -220,7 +224,7 @@ export const ImmersiveLyrics: React.FC<ImmersiveLyricsProps> = ({
           charRefs.current[i] = el
         }}
         className="il-char"
-        style={{ color: 'rgba(246, 247, 250, 0.34)' }}
+        style={{ color: 'rgba(244, 244, 246, 0.28)' }}
       >
         {item.ch}
       </span>
