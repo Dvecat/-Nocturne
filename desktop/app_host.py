@@ -772,6 +772,56 @@ def lyric_cover_color(url: str = ""):
     return {"color": color, "ambient": ambient}
 
 
+PLAYBACK_SESSION_FILE = DATA_DIR / "playback_session.json"
+
+
+@app.get("/api/playback/session")
+def get_playback_session():
+    try:
+        if PLAYBACK_SESSION_FILE.exists():
+            data = json.loads(PLAYBACK_SESSION_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return JSONResponse(data)
+    except Exception:
+        pass
+    return JSONResponse({})
+
+
+@app.post("/api/playback/session")
+async def save_playback_session(request: Request):
+    try:
+        raw = await request.body()
+        if not raw:
+            return JSONResponse({"ok": False})
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            return JSONResponse({"ok": False})
+        track = data.get("track")
+        queue = data.get("queue")
+        if not isinstance(queue, list):
+            queue = []
+        # Cap persisted queue to 200 tracks centered around the active track for instant startup
+        if len(queue) > 200:
+            cur_uid = track.get("uid") if isinstance(track, dict) else None
+            idx = next((i for i, t in enumerate(queue) if isinstance(t, dict) and t.get("uid") == cur_uid), 0)
+            start = max(0, idx - 60)
+            queue = queue[start : start + 200]
+        payload = {
+            "track": track if isinstance(track, dict) else None,
+            "queue": queue,
+            "playMode": data.get("playMode") if data.get("playMode") in ("loop", "single", "shuffle") else "loop",
+            "currentTimeMs": max(0, int(data.get("currentTimeMs") or 0)),
+            "durationMs": max(0, int(data.get("durationMs") or 0)),
+        }
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = PLAYBACK_SESSION_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(PLAYBACK_SESSION_FILE)
+        return JSONResponse({"ok": True})
+    except Exception:
+        return JSONResponse({"ok": False})
+
+
 WARM_FALLBACK_AMBIENT = "#5A4434"
 WARM_FALLBACK_ACCENT = "#D6C8BA"
 

@@ -23,18 +23,18 @@ const DEFAULT_CONFIG: DesktopLyricConfig = {
 }
 
 const FONT_FAMILY =
-  "'Segoe UI Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif"
-const PRIMARY_WEIGHT = 500
-const PRIMARY_LETTER_SPACING = 0.055
-const SECONDARY_WEIGHT = 400
-const SECONDARY_LETTER_SPACING = 0.02
+  "'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', serif"
+const PRIMARY_WEIGHT = 580
+const PRIMARY_LETTER_SPACING = 0.06
+const SECONDARY_WEIGHT = 450
+const SECONDARY_LETTER_SPACING = 0.04
 const PRIMARY_BASE_SIZE = 26
 const SECONDARY_BASE_SIZE = 14
 const PRIMARY_MIN_SIZE = 12
 const SECONDARY_MIN_SIZE = 10
-const UNSUNG_ALPHA = 0.54
-const SUNG_ALPHA = 0.92
-const SUBTLE_DARK_SHADOW = '0 1px 3px rgba(0, 0, 0, 0.78), 0 2px 10px rgba(0, 0, 0, 0.42)'
+const UNSUNG_ALPHA = 0.65
+const SUNG_ALPHA = 0.96
+const SUBTLE_DARK_SHADOW = '0 1px 4px rgba(0, 0, 0, 0.85), 0 2px 12px rgba(0, 0, 0, 0.52)'
 
 type SweepMode = 'cover' | 'champagne' | 'ice' | 'white'
 
@@ -97,6 +97,7 @@ function measureTextWidth(
   span.style.fontFamily = FONT_FAMILY
   span.style.fontSize = `${sizePx}px`
   span.style.fontWeight = String(weight)
+  span.style.fontVariationSettings = `'wght' ${weight}`
   span.style.letterSpacing = `${letterSpacingEm}em`
   span.style.width = 'auto'
   span.textContent = text
@@ -270,16 +271,20 @@ export const LyricFloatApp: React.FC = () => {
 
   const paintFloatSweep = useCallback(
     (timeMs: number) => {
-      const rgb = highlightRgbRef.current
+      const base = highlightRgbRef.current
+      // Gently lift cover tint toward warm bright white so desktop lyrics stay crisp on any wallpaper
+      const sungR = Math.min(255, Math.round(base.r * 0.72 + 252 * 0.28))
+      const sungG = Math.min(255, Math.round(base.g * 0.72 + 250 * 0.28))
+      const sungB = Math.min(255, Math.round(base.b * 0.72 + 247 * 0.28))
       for (let i = 0; i < charTimings.length; i++) {
         const el = charRefs.current[i]
         if (!el) continue
         const t = charTimings[i]
         const f = clamp01((timeMs - t.startMs) / t.durMs)
         const alpha = UNSUNG_ALPHA + (SUNG_ALPHA - UNSUNG_ALPHA) * f
-        const r = Math.round(244 + (rgb.r - 244) * f)
-        const g = Math.round(244 + (rgb.g - 244) * f)
-        const b = Math.round(246 + (rgb.b - 246) * f)
+        const r = Math.round(246 + (sungR - 246) * f)
+        const g = Math.round(246 + (sungG - 246) * f)
+        const b = Math.round(248 + (sungB - 248) * f)
         const color = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
         el.style.color = color
         el.style.webkitTextFillColor = color
@@ -520,8 +525,8 @@ export const LyricFloatApp: React.FC = () => {
         }}
         className="lf-char"
         style={{
-          color: `rgba(244, 244, 246, ${UNSUNG_ALPHA})`,
-          WebkitTextFillColor: `rgba(244, 244, 246, ${UNSUNG_ALPHA})`,
+          color: `rgba(246, 246, 248, ${UNSUNG_ALPHA})`,
+          WebkitTextFillColor: `rgba(246, 246, 248, ${UNSUNG_ALPHA})`,
           textShadow: SUBTLE_DARK_SHADOW
         }}
       >

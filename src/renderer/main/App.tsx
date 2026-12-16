@@ -324,7 +324,7 @@ export const App: React.FC = () => {
 
   // Core track playback resolver
   const playTrack = useCallback(
-    async (track: UnifiedTrack, newQueue?: UnifiedTrack[]) => {
+    async (track: UnifiedTrack, newQueue?: UnifiedTrack[], startAtMs = 0) => {
       const reqId = ++playReqIdRef.current
       if (newQueue && newQueue.length > 0) {
         setQueue(newQueue)
@@ -338,10 +338,11 @@ export const App: React.FC = () => {
         audio.pause()
       }
 
+      const safeStartMs = Math.max(0, startAtMs)
       setCurrentTrack(track)
       setCurrentResolved(null)
       setCurrentLyrics(null)
-      setCurrentTimeMs(0)
+      setCurrentTimeMs(safeStartMs)
       setDurationMs(track.durationMs || 0)
       setVipFallbackBannerTrack(null)
 
@@ -378,9 +379,26 @@ export const App: React.FC = () => {
 
         if (audio) {
           audio.src = resolved.url
-          audio.currentTime = 0
+          const targetSec = safeStartMs > 500 ? safeStartMs / 1000 : 0
+          if (targetSec > 0) {
+            const applySeek = () => {
+              if (playReqIdRef.current !== reqId) return
+              const maxSec = Number.isFinite(audio.duration) && audio.duration > 2 ? audio.duration - 1 : targetSec
+              audio.currentTime = Math.min(targetSec, maxSec)
+            }
+            if (audio.readyState >= 1) {
+              applySeek()
+            } else {
+              audio.addEventListener('loadedmetadata', applySeek, { once: true })
+            }
+          } else {
+            audio.currentTime = 0
+          }
           await audio.play()
           if (playReqIdRef.current !== reqId) return
+          if (targetSec > 0 && Math.abs(audio.currentTime - targetSec) > 1.5 && Number.isFinite(audio.duration)) {
+            audio.currentTime = Math.min(targetSec, Math.max(0, audio.duration - 1))
+          }
           setIsPlaying(true)
           ambientEngine.fadeInAudio(280)
         }
@@ -412,6 +430,111 @@ export const App: React.FC = () => {
   currentTrackRef.current = currentTrack
   const playModeRef = useRef<PlayMode>('loop')
   playModeRef.current = playMode
+  const currentTimeMsRef = useRef<number>(0)
+  currentTimeMsRef.current = currentTimeMs
+  const durationMsRef = useRef<number>(0)
+  durationMsRef.current = durationMs
+  const restoredSeekMsRef = useRef<number>(0)
+  const sessionHydratedRef = useRef<boolean>(false)
+
+  const persistPlaybackSession = useCallback((useBeacon = false) => {
+    if (!sessionHydratedRef.current) return
+    const cur = currentTrackRef.current
+    if (!cur) return
+    const audio = audioRef.current
+    const liveMs =
+      audio && Number.isFinite(audio.currentTime) && audio.currentTime > 0
+        ? Math.round(audio.currentTime * 1000)
+        : currentTimeMsRef.current
+    const body = JSON.stringify({
+      track: cur,
+      queue: queueRef.current,
+      playMode: playModeRef.current,
+      currentTimeMs: Math.max(0, liveMs),
+      durationMs: durationMsRef.current || cur.durationMs || 0
+    })
+    if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      try {
+        navigator.sendBeacon('/api/playback/session', new Blob([body], { type: 'application/json' }))
+        return
+      } catch {
+        // fallback to fetch below
+      }
+    }
+    void fetch('/api/playback/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      keepalive: true
+    }).catch(() => {})
+  }, [])
+
+  // Restore last playback session on startup (paused by default, with queue, mode, and exact timestamp)
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/playback/session', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return
+        if (data && data.track && data.track.uid && !currentTrackRef.current) {
+          const track = data.track as UnifiedTrack
+          const savedQueue = Array.isArray(data.queue) && data.queue.length > 0 ? (data.queue as UnifiedTrack[]) : [track]
+          const savedMode: PlayMode =
+            data.playMode === 'single' || data.playMode === 'shuffle' ? data.playMode : 'loop'
+          const savedDur = Number(data.durationMs) || track.durationMs || 0
+          const rawMs = Math.max(0, Number(data.currentTimeMs) || 0)
+          const safeMs = savedDur > 3000 && rawMs >= savedDur - 1500 ? 0 : rawMs
+
+          setQueue(savedQueue)
+          setPlayMode(savedMode)
+          setCurrentTrack(track)
+          setDurationMs(savedDur)
+          setCurrentTimeMs(safeMs)
+          restoredSeekMsRef.current = safeMs
+
+          window.nocturne
+            .getLyrics(track)
+            .then((payload) => {
+              if (!cancelled && currentTrackRef.current?.uid === track.uid) {
+                setCurrentLyrics(payload)
+              }
+            })
+            .catch(() => {})
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) {
+          sessionHydratedRef.current = true
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Persist on track, queue, playMode, or pause changes
+  useEffect(() => {
+    if (!sessionHydratedRef.current || !currentTrack) return
+    persistPlaybackSession(false)
+  }, [currentTrack, queue, playMode, isPlaying, persistPlaybackSession])
+
+  // Throttled 3s progress save during active playback + flush on close
+  useEffect(() => {
+    if (!isPlaying) return
+    const timer = window.setInterval(() => persistPlaybackSession(false), 3000)
+    return () => window.clearInterval(timer)
+  }, [isPlaying, persistPlaybackSession])
+
+  useEffect(() => {
+    const onUnload = () => persistPlaybackSession(true)
+    window.addEventListener('beforeunload', onUnload)
+    window.addEventListener('pagehide', onUnload)
+    return () => {
+      window.removeEventListener('beforeunload', onUnload)
+      window.removeEventListener('pagehide', onUnload)
+    }
+  }, [persistPlaybackSession])
 
   const fetchRoamBatch = useCallback(
     async (count: number, exclude: string[]): Promise<UnifiedTrack[]> => {
@@ -579,7 +702,9 @@ export const App: React.FC = () => {
     }
 
     if (!syncStateRef.current.resolved?.url) {
-      void playTrack(currentTrack)
+      const resumeMs = restoredSeekMsRef.current
+      restoredSeekMsRef.current = 0
+      void playTrack(cur, undefined, resumeMs)
       return
     }
 
@@ -606,13 +731,16 @@ export const App: React.FC = () => {
     (timeMs: number) => {
       const audio = audioRef.current
       const clamped = Math.max(0, timeMs)
-      if (audio && Number.isFinite(audio.duration)) {
+      if (!syncStateRef.current.resolved?.url) {
+        restoredSeekMsRef.current = clamped
+      } else if (audio && Number.isFinite(audio.duration)) {
         audio.currentTime = clamped / 1000
       }
       setCurrentTimeMs(clamped)
       broadcastSyncAtTime(clamped)
+      persistPlaybackSession(false)
     },
-    [broadcastSyncAtTime]
+    [broadcastSyncAtTime, persistPlaybackSession]
   )
 
   // Listen to control actions sent from Desktop Floating Lyrics window
