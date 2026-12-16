@@ -773,6 +773,48 @@ def lyric_cover_color(url: str = ""):
 
 
 PLAYBACK_SESSION_FILE = DATA_DIR / "playback_session.json"
+LYRIC_POS_FILE = DATA_DIR / "lyric_position.json"
+
+
+def _load_lyric_position(default_x: int, default_y: int, width: int, height: int) -> tuple[int, int]:
+    try:
+        if LYRIC_POS_FILE.exists():
+            data = json.loads(LYRIC_POS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and "x" in data and "y" in data:
+                vx = user32.GetSystemMetrics(76)
+                vy = user32.GetSystemMetrics(77)
+                vw = user32.GetSystemMetrics(78) or user32.GetSystemMetrics(0)
+                vh = user32.GetSystemMetrics(79) or user32.GetSystemMetrics(1)
+                x = int(data["x"])
+                y = int(data["y"])
+                min_x = vx - width + 80
+                max_x = vx + vw - 80
+                min_y = vy
+                max_y = vy + vh - 40
+                return max(min_x, min(max_x, x)), max(min_y, min(max_y, y))
+    except Exception:
+        pass
+    return default_x, default_y
+
+
+def _save_lyric_position(x: int | None = None, y: int | None = None) -> None:
+    try:
+        if x is None or y is None:
+            hwnd = _win_hwnd("lyric")
+            if not hwnd:
+                return
+            rc = ctypes.wintypes.RECT()
+            if not user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+                return
+            x, y = int(rc.left), int(rc.top)
+        if x < -10000 or y < -10000:
+            return
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = LYRIC_POS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"x": int(x), "y": int(y)}), encoding="utf-8")
+        tmp.replace(LYRIC_POS_FILE)
+    except Exception:
+        pass
 
 
 @app.get("/api/playback/session")
@@ -806,12 +848,18 @@ async def save_playback_session(request: Request):
             idx = next((i for i, t in enumerate(queue) if isinstance(t, dict) and t.get("uid") == cur_uid), 0)
             start = max(0, idx - 60)
             queue = queue[start : start + 200]
+        vol = data.get("volume")
+        try:
+            vol_val = max(0.0, min(1.0, float(vol))) if vol is not None else 0.35
+        except (TypeError, ValueError):
+            vol_val = 0.35
         payload = {
             "track": track if isinstance(track, dict) else None,
             "queue": queue,
             "playMode": data.get("playMode") if data.get("playMode") in ("loop", "single", "shuffle") else "loop",
             "currentTimeMs": max(0, int(data.get("currentTimeMs") or 0)),
             "durationMs": max(0, int(data.get("durationMs") or 0)),
+            "volume": round(vol_val, 3),
         }
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         tmp = PLAYBACK_SESSION_FILE.with_suffix(".tmp")
@@ -968,15 +1016,20 @@ def main() -> None:
         frameless=True, easy_drag=False, background_color="#07080B",
     )
     lyric_w = _lyric_width()
+    lyric_x, lyric_y = _load_lyric_position(
+        max(0, (sw - lyric_w) // 2), max(0, sh - LYRIC_H - LYRIC_BOTTOM_GAP), lyric_w, LYRIC_H
+    )
     state["lyric"] = webview.create_window(
         LYRIC_TITLE, f"{base}/app/lyric", width=lyric_w, height=LYRIC_H,
-        x=max(0, (sw - lyric_w) // 2), y=max(0, sh - LYRIC_H - LYRIC_BOTTOM_GAP),
+        x=lyric_x, y=lyric_y,
         frameless=True, transparent=True, on_top=True, hidden=True, easy_drag=False,
         background_color="#000000",
     )
+    state["lyric"].events.moved += lambda x, y: _save_lyric_position(x, y)
 
     def _on_main_closing():
-        # 关闭按钮 / Alt+F4 / 任务栏关闭 = 彻底退出并停止播放
+        # 关闭按钮 / Alt+F4 / 任务栏关闭 = 先保存字幕位置，再彻底退出并停止播放
+        _save_lyric_position()
         _quit_app_soon()
         return True
 

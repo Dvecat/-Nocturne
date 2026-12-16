@@ -33,9 +33,9 @@ body,
   background: transparent;
   box-shadow: none;
   transition: background-color 0.15s ease, border-color 0.15s ease;
-  --lf-active: #ebe2d8;
-  --lf-unfilled: rgba(246, 246, 248, 0.65);
-  --lf-secondary: rgba(244, 244, 248, 0.55);
+  --lf-active: #ffffff;
+  --lf-unfilled: rgba(255, 255, 255, 0.45);
+  --lf-secondary: rgba(255, 255, 255, 0.72);
 }
 
 .lf-shell.is-unlocked:hover,
@@ -219,25 +219,25 @@ body,
   background: transparent;
 }
 
-/* Current line: Noto Serif SC SemiBold cinema-subtitle aesthetic, crisp dark shadow */
+/* Current line: 26px / 600 original font & clarity, clean dark shadow only */
 .lf-line-primary {
   width: 100%;
   max-width: 100%;
-  font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
+  font-family: 'Segoe UI Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI',
+    sans-serif;
   font-size: 26px;
-  font-weight: 580;
-  font-variation-settings: 'wght' 580;
-  line-height: 1.4;
-  letter-spacing: 0.06em;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
   text-align: center;
   white-space: nowrap;
   overflow: visible;
   transition: font-size 0.12s ease;
-  color: rgba(246, 246, 248, 0.96) !important;
-  -webkit-text-fill-color: rgba(246, 246, 248, 0.96) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
   -webkit-text-stroke: 0 !important;
   background: none !important;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85), 0 2px 12px rgba(0, 0, 0, 0.52) !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85) !important;
 }
 
 .lf-line-run {
@@ -271,37 +271,37 @@ body,
 }
 
 .lf-plain-active {
-  color: rgba(246, 246, 248, 0.94) !important;
-  -webkit-text-fill-color: rgba(246, 246, 248, 0.94) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
   -webkit-text-stroke: 0 !important;
   background: none !important;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85), 0 2px 12px rgba(0, 0, 0, 0.52) !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85) !important;
 }
 
-/* Secondary line (translation / next line): 14px / 450 Noto Serif SC, clear but quiet */
+/* Secondary line (translation / next line): 14px / 400 original clarity, clean dark shadow */
 .lf-line-secondary {
   width: 100%;
   max-width: 100%;
-  margin-top: 5px;
-  font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
+  margin-top: 4px;
+  font-family: 'Segoe UI Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI',
+    sans-serif;
   font-size: 14px;
-  font-weight: 450;
-  font-variation-settings: 'wght' 450;
-  line-height: 1.36;
-  letter-spacing: 0.04em;
+  font-weight: 400;
+  line-height: 1.32;
+  letter-spacing: 0.01em;
   text-align: center;
   white-space: nowrap;
   overflow: visible;
   transition: font-size 0.12s ease, opacity 0.15s ease;
-  color: rgba(244, 244, 248, 0.55) !important;
-  -webkit-text-fill-color: rgba(244, 244, 248, 0.55) !important;
+  color: rgba(255, 255, 255, 0.72) !important;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.72) !important;
   -webkit-text-stroke: 0 !important;
   background: none !important;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.82), 0 2px 8px rgba(0, 0, 0, 0.45) !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85) !important;
 }
 
 .lf-line-secondary.is-next-preview {
-  opacity: 0.92;
+  opacity: 0.85;
 }
 
 .lf-line-secondary.is-wrap {

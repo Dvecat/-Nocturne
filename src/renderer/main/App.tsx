@@ -106,7 +106,7 @@ export const App: React.FC = () => {
   const [playMode, setPlayMode] = useState<PlayMode>('loop')
 
   // Audio & Ambient Mixer State
-  const [volume, setVolume] = useState(0.8)
+  const [volume, setVolume] = useState(0.35)
   const [muted, setMuted] = useState(false)
   const [rainLevel, setRainLevel] = useState(0)
   const [vinylLevel, setVinylLevel] = useState(0)
@@ -434,13 +434,14 @@ export const App: React.FC = () => {
   currentTimeMsRef.current = currentTimeMs
   const durationMsRef = useRef<number>(0)
   durationMsRef.current = durationMs
+  const volumeRef = useRef<number>(0.35)
+  volumeRef.current = volume
   const restoredSeekMsRef = useRef<number>(0)
   const sessionHydratedRef = useRef<boolean>(false)
 
   const persistPlaybackSession = useCallback((useBeacon = false) => {
     if (!sessionHydratedRef.current) return
     const cur = currentTrackRef.current
-    if (!cur) return
     const audio = audioRef.current
     const liveMs =
       audio && Number.isFinite(audio.currentTime) && audio.currentTime > 0
@@ -450,8 +451,9 @@ export const App: React.FC = () => {
       track: cur,
       queue: queueRef.current,
       playMode: playModeRef.current,
-      currentTimeMs: Math.max(0, liveMs),
-      durationMs: durationMsRef.current || cur.durationMs || 0
+      currentTimeMs: cur ? Math.max(0, liveMs) : 0,
+      durationMs: cur ? durationMsRef.current || cur.durationMs || 0 : 0,
+      volume: volumeRef.current
     })
     if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
       try {
@@ -476,6 +478,11 @@ export const App: React.FC = () => {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled) return
+        if (data && typeof data.volume === 'number' && Number.isFinite(data.volume)) {
+          const savedVol = Math.max(0, Math.min(1, data.volume))
+          setVolume(savedVol)
+          ambientEngine.setMasterVolume(savedVol)
+        }
         if (data && data.track && data.track.uid && !currentTrackRef.current) {
           const track = data.track as UnifiedTrack
           const savedQueue = Array.isArray(data.queue) && data.queue.length > 0 ? (data.queue as UnifiedTrack[]) : [track]
@@ -518,6 +525,13 @@ export const App: React.FC = () => {
     if (!sessionHydratedRef.current || !currentTrack) return
     persistPlaybackSession(false)
   }, [currentTrack, queue, playMode, isPlaying, persistPlaybackSession])
+
+  // Debounced volume persistence (even before playing a track)
+  useEffect(() => {
+    if (!sessionHydratedRef.current) return
+    const timer = window.setTimeout(() => persistPlaybackSession(false), 250)
+    return () => window.clearTimeout(timer)
+  }, [volume, persistPlaybackSession])
 
   // Throttled 3s progress save during active playback + flush on close
   useEffect(() => {

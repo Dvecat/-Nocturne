@@ -34,7 +34,7 @@ export class CleanAudioEngine {
   private levelTimerId: number | null = null
 
   private audioEl: HTMLAudioElement | null = null
-  private userVolume = 0.8
+  private userVolume = 0.35
   private muted = false
   private currentPlatform: PlatformId = 'netease'
   private currentLevelGain = 1.0
