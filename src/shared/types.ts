@@ -87,6 +87,7 @@ export interface UnifiedPlaylist {
   description?: string
   coverUrl?: string
   trackCount: number
+  remoteCountConfirmed?: boolean
   isFavoriteList?: boolean
   editable?: boolean
 }

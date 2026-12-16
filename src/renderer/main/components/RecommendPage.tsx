@@ -165,7 +165,7 @@ export const RecommendPage: React.FC<RecommendPageProps> = ({
                 <div className="recommend-daily">
                   {visibleDaily.map((track, idx) => {
                   const isCurrent = currentTrack?.uid === track.uid
-                  const isLiked = likedUids.has(track.uid) || Boolean(track.liked)
+                  const isLiked = likedUids.has(track.uid)
                   return (
                     <div
                       key={`${track.uid}-${idx}`}

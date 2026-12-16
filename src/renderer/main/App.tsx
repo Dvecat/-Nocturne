@@ -247,6 +247,19 @@ export const App: React.FC = () => {
           playlist: detail.playlist,
           tracks: detail.tracks || []
         })
+        const nextCount = detail.playlist.trackCount
+        const isRemoteView =
+          viewId.startsWith('netease:') || viewId.startsWith('qqmusic:')
+        const isConfirmedDetail =
+          detail.playlist.id === viewId &&
+          detail.playlist.remoteCountConfirmed === true
+        if (isRemoteView && isConfirmedDetail && Number.isInteger(nextCount)) {
+          setPlaylists((prev) =>
+            prev.map((pl) =>
+              pl.id === viewId ? { ...pl, trackCount: nextCount } : pl
+            )
+          )
+        }
       } catch {
         setActivePlaylistDetail({ playlist: null, tracks: [] })
       } finally {
@@ -1001,7 +1014,12 @@ export const App: React.FC = () => {
   }
 
   const handleRenamePlaylist = async (playlistId: string, newName: string): Promise<void> => {
-    await window.nocturne.renamePlaylist(playlistId, newName)
+    try {
+      await window.nocturne.renamePlaylist(playlistId, newName)
+    } catch {
+      pushToast('歌单重命名失败')
+      return
+    }
     await refreshPlaylists()
     if (activeView === playlistId) {
       await loadViewTracks(playlistId)
@@ -1010,7 +1028,12 @@ export const App: React.FC = () => {
   }
 
   const handleDeletePlaylist = async (playlistId: string): Promise<void> => {
-    await window.nocturne.deletePlaylist(playlistId)
+    try {
+      await window.nocturne.deletePlaylist(playlistId)
+    } catch {
+      pushToast('歌单删除失败')
+      return
+    }
     await refreshPlaylists()
     if (activeView === playlistId) {
       setActiveView(VIEW_RECOMMEND)
@@ -1020,20 +1043,18 @@ export const App: React.FC = () => {
   }
 
   const handleToggleLike = async (track: UnifiedTrack): Promise<void> => {
-    const currentlyLiked = likedUids.has(track.uid)
-    const nextLiked = !currentlyLiked
-
-    // Optimistic update
-    setLikedUids((prev) => {
-      const copy = new Set(prev)
-      if (nextLiked) copy.add(track.uid)
-      else copy.delete(track.uid)
-      return copy
-    })
+    const nextLiked = activeView !== 'liked:merged' && !likedUids.has(track.uid)
 
     try {
       const res = await window.nocturne.toggleLike(track, nextLiked)
       setLikedUids(new Set(res.likedUids))
+      if (!nextLiked && activeView === 'liked:merged') {
+        setActivePlaylistDetail((prev) => {
+          if (prev.playlist?.id !== 'liked:merged') return prev
+          const tracks = prev.tracks.filter((item) => item.uid !== track.uid)
+          return { playlist: { ...prev.playlist, trackCount: tracks.length }, tracks }
+        })
+      }
       pushToast(
         res.message || (nextLiked ? '已添加到我喜欢' : '已从我喜欢移除'),
         res.syncedRemote ? 'champagne' : 'default'
@@ -1366,7 +1387,7 @@ export const App: React.FC = () => {
             currentTrack={currentTrack}
             isPlaying={isPlaying}
             resolvedByUid={resolvedByUid}
-            likedUids={likedUids}
+            likedUids={activeView === 'liked:merged' ? new Set(stageData.tracks.map((t) => t.uid)) : likedUids}
             playlists={playlists}
             canRemoveFromCurrent={stageData.canRemove}
             onPlayTrack={(track, list) => {

@@ -234,7 +234,7 @@ export const TrackStage: React.FC<TrackStageProps> = ({
             (track, localIdx) => {
               const idx = useVirtual ? visibleRange.start + localIdx : localIdx
             const isActive = currentTrack?.uid === track.uid
-            const isLiked = likedUids.has(track.uid) || Boolean(track.liked)
+            const isLiked = likedUids.has(track.uid)
             const isMenuOpen = openAddMenuUid === track.uid
             const isHardGrey =
               !track.playable && (!track.matchedAlt || !track.matchedAlt.playable)

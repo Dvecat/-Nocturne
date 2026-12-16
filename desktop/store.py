@@ -23,6 +23,7 @@ def _build_default_vault() -> dict[str, Any]:
         "hybrid_extras": {},
         "manual_overrides": {},
         "liked_tracks": [],
+        "hidden_favorites": [],
         "cookies": {
             "netease": "",
             "qqmusic": "",
@@ -74,6 +75,18 @@ def sanitize_track(track: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def _read_library(raw: bytes) -> dict[str, Any]:
+    data = json.loads(raw.decode("utf-8-sig"))
+    if not isinstance(data, dict) or not data:
+        raise ValueError("Invalid vault root")
+    for key, default in _build_default_vault().items():
+        if key in data and not isinstance(data[key], type(default)):
+            raise ValueError(f"Invalid vault field: {key}")
+    if not all(isinstance(uid, str) for uid in data.get("hidden_favorites", [])):
+        raise ValueError("Invalid hidden favorites")
+    return data
+
+
 class VaultStore:
     """Thread-safe persistent JSON store backed by ~/.nocturne/vault.json."""
 
@@ -81,6 +94,7 @@ class VaultStore:
         self._path = path
         self._lock = threading.RLock()
         self._data: dict[str, Any] = {}
+        self._previous_library: str | None = None
         self._load_or_init()
 
     @property
@@ -90,20 +104,34 @@ class VaultStore:
     def _load_or_init(self) -> None:
         with self._lock:
             defaults = _build_default_vault()
-            if not self._path.exists():
-                self._data = defaults
-                self._save_locked()
-                return
-
+            backup = self._path.with_suffix(".json.bak")
             try:
-                raw_text = self._path.read_text(encoding="utf-8")
-                loaded = json.loads(raw_text)
-                if not isinstance(loaded, dict):
-                    loaded = {}
-            except Exception:
-                loaded = {}
+                raw = self._path.read_bytes()
+            except FileNotFoundError:
+                if not backup.is_file():
+                    self._data = defaults
+                    self._save_locked()
+                    return
+                # The main vault may be missing after an interrupted replace.
+                # Only restore a backup that fully validates; otherwise keep it
+                # untouched instead of overwriting it with empty defaults.
+                loaded = _read_library(backup.read_bytes())
+                changed = True
+            else:
+                changed = False
+                try:
+                    loaded = _read_library(raw)
+                except ValueError as exc:
+                    if not backup.is_file():
+                        raise ValueError(f"数据文件损坏，已保留原文件：{self._path}") from exc
+                    loaded = _read_library(backup.read_bytes())
+                    damaged = self._path.with_suffix(f".corrupt.{uuid.uuid4().hex}")
+                    damaged.write_bytes(raw)
+                    changed = True
+                    print(f"已从备份恢复，损坏文件保存在 {damaged}")
 
-            changed = False
+            self._data = loaded
+            self._previous_library = self._library_snapshot()
             if not isinstance(loaded.get("mixed_playlists"), list):
                 loaded["mixed_playlists"] = defaults["mixed_playlists"]
                 changed = True
@@ -143,7 +171,6 @@ class VaultStore:
                     dlyric["theme"] = "moonlight"
                     changed = True
 
-            self._data = loaded
             if changed:
                 self._save_locked()
 
@@ -151,8 +178,16 @@ class VaultStore:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self._path.with_suffix(f".tmp.{os.getpid()}.{threading.get_ident()}")
         payload = json.dumps(self._data, ensure_ascii=False, indent=2)
+        # Keep the previous committed music library without retaining login cookies.
+        if self._previous_library is not None:
+            tmp_path.write_text(self._previous_library, encoding="utf-8")
+            os.replace(tmp_path, self._path.with_suffix(".json.bak"))
         tmp_path.write_text(payload, encoding="utf-8")
         os.replace(tmp_path, self._path)
+        self._previous_library = self._library_snapshot()
+
+    def _library_snapshot(self) -> str:
+        return json.dumps({k: v for k, v in self._data.items() if k != "cookies"}, ensure_ascii=False)
 
     # ------------------------------------------------------------------
     # Cookies
@@ -228,7 +263,11 @@ class VaultStore:
     def get_liked_uid_set(self) -> set[str]:
         return set(self.get_liked_uids())
 
-    def set_liked(self, track: dict[str, Any], liked: bool) -> list[str]:
+    def hidden_favorites(self) -> set[str]:
+        with self._lock:
+            return set(self._data.get("hidden_favorites", []))
+
+    def set_liked(self, track: dict[str, Any], liked: bool, *, hide_remote: bool = False) -> list[str]:
         cleaned = sanitize_track(track)
         uid = cleaned["uid"]
         with self._lock:
@@ -238,6 +277,12 @@ class VaultStore:
                 cleaned["liked"] = True
                 items.insert(0, cleaned)
             self._data["liked_tracks"] = items
+            hidden = self.hidden_favorites()
+            if not liked and hide_remote:
+                hidden.add(uid)
+            else:
+                hidden.discard(uid)
+            self._data["hidden_favorites"] = sorted(hidden)
             self._save_locked()
             return [str(t["uid"]) for t in items if t.get("uid")]
 
@@ -364,6 +409,33 @@ class VaultStore:
                     new_tracks = [t for t in tracks if t.get("uid") != track_uid]
                     if len(new_tracks) != len(tracks):
                         pl["tracks"] = new_tracks
+                        old_cover = str(pl.get("coverUrl") or "").strip()
+                        if not new_tracks:
+                            pl["coverUrl"] = ""
+                        else:
+                            removed_covers = {
+                                str(t.get("coverUrl") or "").strip()
+                                for t in tracks
+                                if t.get("uid") == track_uid
+                                and str(t.get("coverUrl") or "").strip()
+                            }
+                            if old_cover and old_cover not in removed_covers:
+                                # Custom cover, or one still used by a retained track.
+                                pass
+                            elif old_cover and any(
+                                str(t.get("coverUrl") or "").strip() == old_cover
+                                for t in new_tracks
+                            ):
+                                pass
+                            else:
+                                pl["coverUrl"] = next(
+                                    (
+                                        str(t.get("coverUrl") or "").strip()
+                                        for t in new_tracks
+                                        if str(t.get("coverUrl") or "").strip()
+                                    ),
+                                    "",
+                                )
                         self._save_locked()
                         return True
                     return False
@@ -408,6 +480,38 @@ class VaultStore:
                 self._save_locked()
                 return True
             return False
+
+    def reconcile_hybrid_extras(
+        self, playlist_id: str, remote_uids: list[str]
+    ) -> int:
+        """Drop legacy hybrid duplicates now confirmed present in the remote list.
+
+        Only UIDs explicitly reported by a successful remote detail fetch are
+        removed; distinct local-only entries are preserved.
+        """
+        remote = {str(uid) for uid in remote_uids if str(uid)}
+        if not remote:
+            return 0
+        with self._lock:
+            extras_map: dict[str, list[dict[str, Any]]] = self._data.get(
+                "hybrid_extras", {}
+            )
+            items = extras_map.get(playlist_id)
+            if not isinstance(items, list):
+                return 0
+            filtered = [
+                t
+                for t in items
+                if not isinstance(t, dict) or str(t.get("uid") or "") not in remote
+            ]
+            removed = len(items) - len(filtered)
+            if removed:
+                if filtered:
+                    extras_map[playlist_id] = filtered
+                else:
+                    extras_map.pop(playlist_id, None)
+                self._save_locked()
+            return removed
 
     # ------------------------------------------------------------------
     # Desktop Lyric Floating Window Config

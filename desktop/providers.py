@@ -1039,6 +1039,21 @@ class DualSourceEngine:
             results.append(item)
         return results
 
+    def _merge_extras(
+        self,
+        pid: str,
+        tracks: list[dict[str, Any]],
+        *,
+        remote_confirmed: bool = False,
+    ) -> list[dict[str, Any]]:
+        if remote_confirmed:
+            self._store.reconcile_hybrid_extras(
+                pid, [str(t.get("uid") or "") for t in tracks]
+            )
+        remote = {t["uid"] for t in tracks}
+        extras = [t for t in self._store.get_hybrid_extras(pid) if t["uid"] not in remote]
+        return self._store.annotate_liked(extras + tracks)
+
     async def get_netease_playlist_detail(
         self, remote_id: str
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -1099,9 +1114,7 @@ class DualSourceEngine:
                 if mapped:
                     tracks.append(mapped)
 
-        extras = self._store.get_hybrid_extras(full_id)
-        merged_tracks = extras + tracks
-        self._store.annotate_liked(merged_tracks)
+        merged_tracks = self._merge_extras(full_id, tracks, remote_confirmed=True)
 
         is_fav = int(pl.get("specialType") or 0) == 5
         meta: dict[str, Any] = {
@@ -1112,7 +1125,8 @@ class DualSourceEngine:
             "name": "我喜欢的音乐 · 网易云"
             if is_fav
             else str(pl.get("name") or "网易云歌单"),
-            "trackCount": int(pl.get("trackCount") or len(tracks)) + len(extras),
+            "trackCount": int(pl.get("trackCount") or len(tracks)) + len(merged_tracks) - len(tracks),
+            "remoteCountConfirmed": True,
             "editable": True,
         }
         if pl.get("description"):
@@ -1654,6 +1668,8 @@ class DualSourceEngine:
         name = "QQ音乐歌单"
         desc = ""
         cover = ""
+        remote_confirmed = False
+        songlist_mapped = False
 
         try:
             resp = await self._client().get(
@@ -1666,19 +1682,21 @@ class DualSourceEngine:
             cdlist = (parsed or {}).get("cdlist") if isinstance(parsed, dict) else None
             if isinstance(cdlist, list) and cdlist and isinstance(cdlist[0], dict):
                 cd = cdlist[0]
+                remote_confirmed = True
                 name = html.unescape(str(cd.get("dissname") or name))
                 desc = html.unescape(str(cd.get("desc") or "").strip())
                 cover = normalize_https_url(cd.get("logo"))
-                for s in cd.get("songlist") or []:
-                    mapped = self._map_qq_song(s)
-                    if mapped:
-                        tracks.append(mapped)
+                raw_songlist = cd.get("songlist")
+                if isinstance(raw_songlist, list):
+                    for s in raw_songlist:
+                        mapped = self._map_qq_song(s)
+                        if mapped:
+                            tracks.append(mapped)
+                    songlist_mapped = True
         except Exception:
             pass
 
-        extras = self._store.get_hybrid_extras(full_id)
-        merged = extras + tracks
-        self._store.annotate_liked(merged)
+        merged = self._merge_extras(full_id, tracks, remote_confirmed=remote_confirmed)
         meta: dict[str, Any] = {
             "id": full_id,
             "kind": "qqmusic",
@@ -1686,6 +1704,7 @@ class DualSourceEngine:
             "remoteId": clean_id,
             "name": name,
             "trackCount": len(merged),
+            "remoteCountConfirmed": remote_confirmed and songlist_mapped,
             "editable": True,
         }
         if desc:
@@ -1729,7 +1748,10 @@ class DualSourceEngine:
                 headers=self._qq_headers(cookie, "https://y.qq.com/n/ryqq/playlist"),
             )
             parsed = strip_jsonp(resp.text)
-            return isinstance(parsed, dict) and int(parsed.get("code") or -1) == 0
+            code = parsed.get("code") if isinstance(parsed, dict) else None
+            return (type(code) is int and code == 0) or (
+                type(code) is str and code == "0"
+            )
         except Exception:
             return False
 
@@ -1765,7 +1787,10 @@ class DualSourceEngine:
                 headers=self._qq_headers(cookie, "https://y.qq.com/n/ryqq/profile"),
             )
             parsed = strip_jsonp(resp.text)
-            return isinstance(parsed, dict) and int(parsed.get("code") or -1) == 0
+            code = parsed.get("code") if isinstance(parsed, dict) else None
+            return (type(code) is int and code == 0) or (
+                type(code) is str and code == "0"
+            )
         except Exception:
             return False
 
@@ -2441,11 +2466,12 @@ class DualSourceEngine:
 
             if fav_tasks:
                 results = await asyncio.gather(*fav_tasks, return_exceptions=True)
+                hidden = self._store.hidden_favorites()
                 for res in results:
                     if isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], list):
                         for t in res[1]:
                             uid = str(t.get("uid") or "")
-                            if uid and uid not in seen_uids:
+                            if uid and uid not in hidden and uid not in seen_uids:
                                 seen_uids.add(uid)
                                 merged_tracks.append({**t, "liked": True})
 
@@ -2492,19 +2518,27 @@ class DualSourceEngine:
     async def rename_playlist(self, playlist_id: str, new_name: str) -> None:
         pid = (playlist_id or "").strip()
         clean_name = (new_name or "").strip()
-        if not pid or not clean_name:
-            return
+        if not clean_name:
+            raise ValueError("歌单名称不能为空")
         if pid.startswith("mixed:"):
-            self._store.rename_mixed_playlist(pid, clean_name)
+            ok = self._store.rename_mixed_playlist(pid, clean_name)
         elif pid.startswith("netease:"):
-            await self.rename_netease_playlist(pid.split(":", 1)[1], clean_name)
+            ok = await self.rename_netease_playlist(pid.split(":", 1)[1], clean_name)
+        else:
+            raise ValueError("该歌单不支持重命名")
+        if not ok:
+            raise ValueError("歌单重命名失败")
 
     async def delete_playlist(self, playlist_id: str) -> None:
         pid = (playlist_id or "").strip()
         if pid.startswith("mixed:"):
-            self._store.delete_mixed_playlist(pid)
+            ok = self._store.delete_mixed_playlist(pid)
         elif pid.startswith("netease:"):
-            await self.delete_netease_playlist(pid.split(":", 1)[1])
+            ok = await self.delete_netease_playlist(pid.split(":", 1)[1])
+        else:
+            raise ValueError("该歌单不支持删除")
+        if not ok:
+            raise ValueError("歌单删除失败")
 
     async def add_track_to_playlist(
         self, playlist_id: str, track: dict[str, Any]
@@ -2535,6 +2569,7 @@ class DualSourceEngine:
                     remote_id, "add", cleaned["id"]
                 )
                 if synced:
+                    self._store.remove_hybrid_extra(pid, cleaned["uid"])
                     return {
                         "syncedRemote": True,
                         "savedLocalMix": False,
@@ -2554,6 +2589,7 @@ class DualSourceEngine:
                     remote_id, "add", cleaned["id"]
                 )
                 if synced:
+                    self._store.remove_hybrid_extra(pid, cleaned["uid"])
                     return {
                         "syncedRemote": True,
                         "savedLocalMix": False,
@@ -2590,14 +2626,22 @@ class DualSourceEngine:
                 "message": "已从混合歌单移除" if removed else "曲目不在该混合歌单中",
             }
 
-        # Check local hybrid layer first
-        if self._store.remove_hybrid_extra(pid, uid):
-            return {"syncedRemote": False, "message": "已从本地跨源挂载层移除"}
+        removed_extra = self._store.remove_hybrid_extra(pid, uid)
 
+        # A legacy duplicate can exist in both the hybrid layer and the remote
+        # list. Removing the local copy must also delete the remote track in a
+        # single operation, otherwise it reappears on the next refresh.
         if pid.startswith("netease:") and cleaned["platform"] == "netease":
             synced = await self.manipulate_netease_playlist(
                 pid.split(":", 1)[1], "del", cleaned["id"]
             )
+            if removed_extra:
+                return {
+                    "syncedRemote": synced,
+                    "message": "已从网易云远端歌单及本地跨源挂载层移除"
+                    if synced
+                    else "已从本地跨源挂载层移除，但网易云远端移除失败，请确认登录权限",
+                }
             return {
                 "syncedRemote": synced,
                 "message": "已从网易云远端歌单移除" if synced else "远端移除失败，请确认登录权限",
@@ -2607,10 +2651,20 @@ class DualSourceEngine:
             synced = await self.manipulate_qq_playlist(
                 pid.split(":", 1)[1], "del", cleaned["id"]
             )
+            if removed_extra:
+                return {
+                    "syncedRemote": synced,
+                    "message": "已从 QQ音乐远端歌单及本地跨源挂载层移除"
+                    if synced
+                    else "已从本地跨源挂载层移除，但 QQ音乐远端移除失败，请确认登录权限",
+                }
             return {
                 "syncedRemote": synced,
                 "message": "已从 QQ音乐远端歌单移除" if synced else "远端移除失败，请确认登录权限",
             }
+
+        if removed_extra:
+            return {"syncedRemote": False, "message": "已从本地跨源挂载层移除"}
 
         return {"syncedRemote": False, "message": "无法移除该曲目"}
 
@@ -2618,7 +2672,6 @@ class DualSourceEngine:
         self, track: dict[str, Any], liked: bool
     ) -> dict[str, Any]:
         cleaned = sanitize_track(track)
-        liked_uids = self._store.set_liked(cleaned, liked)
 
         synced_remote = False
         if cleaned["platform"] == "netease":
@@ -2626,6 +2679,7 @@ class DualSourceEngine:
         elif cleaned["platform"] == "qqmusic":
             synced_remote = await self.like_qq_track(cleaned["id"], liked)
 
+        liked_uids = self._store.set_liked(cleaned, liked, hide_remote=not synced_remote)
         action_word = "已添加到我喜欢" if liked else "已取消喜欢"
         if synced_remote:
             msg = f"{action_word}（已同步远端账号）"
