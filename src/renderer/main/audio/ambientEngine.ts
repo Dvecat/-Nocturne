@@ -54,7 +54,9 @@ export class DarkroomAmbientEngine {
   private muted = false
   private currentPlatform: PlatformId = 'netease'
   private fadeMultiplier = 1
-  private fadeRafId: number | null = null
+  private fadeTimerId: number | null = null
+  private fadeSafetyId: number | null = null
+  private visibilityBound = false
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
@@ -81,6 +83,27 @@ export class DarkroomAmbientEngine {
   public attachAudioElement(el: HTMLAudioElement): void {
     this.audioEl = el
     this.applyEffectiveAudioVolume()
+    if (!this.visibilityBound && typeof document !== 'undefined') {
+      this.visibilityBound = true
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && this.audioEl && !this.audioEl.paused && this.fadeMultiplier < 1) {
+          this.clearFadeTimers()
+          this.fadeMultiplier = 1
+          this.applyEffectiveAudioVolume()
+        }
+      })
+    }
+  }
+
+  private clearFadeTimers(): void {
+    if (this.fadeTimerId !== null) {
+      window.clearInterval(this.fadeTimerId)
+      this.fadeTimerId = null
+    }
+    if (this.fadeSafetyId !== null) {
+      window.clearTimeout(this.fadeSafetyId)
+      this.fadeSafetyId = null
+    }
   }
 
   public setPlatformTrim(platform: PlatformId): void {
@@ -123,35 +146,48 @@ export class DarkroomAmbientEngine {
   }
 
   public fadeInAudio(durationMs = 420): void {
-    if (this.fadeRafId !== null) {
-      cancelAnimationFrame(this.fadeRafId)
-      this.fadeRafId = null
+    this.clearFadeTimers()
+    // Never dip volume when window is hidden/minimized (prevents background volume drop)
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.fadeMultiplier = 1
+      this.applyEffectiveAudioVolume()
+      return
     }
     const start = performance.now()
-    const from = 0.08
+    const from = 0.25
     this.fadeMultiplier = from
     this.applyEffectiveAudioVolume()
 
-    const tick = (now: number): void => {
-      const progress = Math.min(1, (now - start) / durationMs)
-      // Smooth ease-out cubic
+    const finish = (): void => {
+      this.clearFadeTimers()
+      this.fadeMultiplier = 1
+      this.applyEffectiveAudioVolume()
+    }
+
+    this.fadeTimerId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        finish()
+        return
+      }
+      const progress = Math.min(1, (performance.now() - start) / durationMs)
       this.fadeMultiplier = from + (1 - from) * (1 - Math.pow(1 - progress, 3))
       this.applyEffectiveAudioVolume()
-      if (progress < 1) {
-        this.fadeRafId = requestAnimationFrame(tick)
-      } else {
-        this.fadeRafId = null
+      if (progress >= 1) {
+        finish()
       }
-    }
-    this.fadeRafId = requestAnimationFrame(tick)
+    }, 16)
+
+    // Hard guarantee: volume ALWAYS reaches 1.0 even if timers are throttled
+    this.fadeSafetyId = window.setTimeout(finish, durationMs + 120)
   }
 
   public fadeOutAudio(durationMs = 240): Promise<void> {
-    if (this.fadeRafId !== null) {
-      cancelAnimationFrame(this.fadeRafId)
-      this.fadeRafId = null
-    }
-    if (!this.audioEl || this.audioEl.paused) {
+    this.clearFadeTimers()
+    if (
+      !this.audioEl ||
+      this.audioEl.paused ||
+      (typeof document !== 'undefined' && document.hidden)
+    ) {
       this.fadeMultiplier = 1
       this.applyEffectiveAudioVolume()
       return Promise.resolve()
@@ -160,19 +196,27 @@ export class DarkroomAmbientEngine {
     return new Promise((resolve) => {
       const start = performance.now()
       const startMult = this.fadeMultiplier
+      let done = false
 
-      const tick = (now: number): void => {
-        const progress = Math.min(1, (now - start) / durationMs)
+      const finish = (): void => {
+        if (done) return
+        done = true
+        this.clearFadeTimers()
+        this.fadeMultiplier = 0
+        this.applyEffectiveAudioVolume()
+        resolve()
+      }
+
+      this.fadeTimerId = window.setInterval(() => {
+        const progress = Math.min(1, (performance.now() - start) / durationMs)
         this.fadeMultiplier = startMult * (1 - progress)
         this.applyEffectiveAudioVolume()
-        if (progress < 1) {
-          this.fadeRafId = requestAnimationFrame(tick)
-        } else {
-          this.fadeRafId = null
-          resolve()
+        if (progress >= 1) {
+          finish()
         }
-      }
-      this.fadeRafId = requestAnimationFrame(tick)
+      }, 16)
+
+      this.fadeSafetyId = window.setTimeout(finish, durationMs + 80)
     })
   }
 

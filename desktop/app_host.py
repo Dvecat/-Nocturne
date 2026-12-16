@@ -933,6 +933,12 @@ def main() -> None:
         threading.Thread(target=_hotkey_loop, name="hotkey", daemon=True).start()
 
     threading.Thread(target=_lyric_poller, daemon=True).start()
+    existing_args = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "").strip()
+    bg_flags = "--disable-background-timer-throttling --disable-renderer-backgrounding"
+    if "--disable-background-timer-throttling" not in existing_args:
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+            f"{existing_args} {bg_flags}".strip() if existing_args else bg_flags
+        )
     storage = WEBVIEW_DIR if primary else DATA_DIR / ("webview-%s-%d" % (INSTALL_TAG, os.getpid()))
     try:
         webview.start(on_started, gui="edgechromium", storage_path=str(storage), debug="--debug" in sys.argv)
