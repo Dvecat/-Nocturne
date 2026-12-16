@@ -143,6 +143,7 @@ async def proxy_audio(request: Request, target: str, platform: str = "netease"):
     # chunk, which makes uvicorn raise "Response content shorter than Content-Length".
     out = {k: upstream.headers[k] for k in ("content-range", "accept-ranges") if k in upstream.headers}
     out.setdefault("accept-ranges", "bytes")
+    out["access-control-allow-origin"] = "*"
     return StreamingResponse(body(), status_code=upstream.status_code, headers=out,
                              media_type=upstream.headers.get("content-type", "audio/mpeg"))
 

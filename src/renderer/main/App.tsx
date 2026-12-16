@@ -382,7 +382,7 @@ export const App: React.FC = () => {
           await audio.play()
           if (playReqIdRef.current !== reqId) return
           setIsPlaying(true)
-          ambientEngine.fadeInAudio(420)
+          ambientEngine.fadeInAudio(280)
         }
 
         if (resolved.isFallback && resolved.actualPlatform !== track.platform) {
@@ -1065,6 +1065,7 @@ export const App: React.FC = () => {
       {/* Hidden CORS-safe HTML5 Audio Engine */}
       <audio
         ref={audioRef}
+        crossOrigin="anonymous"
         onTimeUpdate={(e) => {
           const el = e.currentTarget
           const ms = Math.floor(el.currentTime * 1000)
