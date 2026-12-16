@@ -6,7 +6,7 @@
 @property --cover-accent {
   syntax: '<color>';
   inherits: true;
-  initial-value: #5A4434;
+  initial-value: #E5E5E7;
 }
 
 :root {
@@ -1299,7 +1299,7 @@ a,
   right: 12px !important;
   bottom: 84px !important;
   width: 320px !important;
-  background: color-mix(in srgb, var(--cover-accent, #5A4434) 10%, rgba(16, 16, 19, 0.72)) !important;
+  background: color-mix(in srgb, var(--cover-accent, #E5E5E7) 10%, rgba(16, 16, 19, 0.72)) !important;
   border: 1px solid rgba(255, 255, 255, 0.06) !important;
   border-radius: 16px !important;
   box-shadow:
@@ -1366,7 +1366,7 @@ a,
   -webkit-backdrop-filter: blur(6px);
 }
 .modal-card {
-  background: color-mix(in srgb, var(--cover-accent, #5A4434) 10%, rgba(16, 16, 19, 0.72));
+  background: color-mix(in srgb, var(--cover-accent, #E5E5E7) 10%, rgba(16, 16, 19, 0.72));
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 16px;
   box-shadow:
@@ -1422,7 +1422,7 @@ a,
   bottom: 8px;
   width: 2px;
   border-radius: 0 2px 2px 0;
-  background: var(--cover-accent, #5A4434);
+  background: var(--cover-accent, #E5E5E7);
 }
 .candidate-title-row {
   display: flex;

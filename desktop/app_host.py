@@ -870,7 +870,7 @@ async def save_playback_session(request: Request):
         return JSONResponse({"ok": False})
 
 
-MOONLIGHT_FALLBACK_AMBIENT = "#8C909C"
+MOONLIGHT_FALLBACK_AMBIENT = "#CFD4DC"
 
 
 def _cover_palette(url: str) -> tuple[str, str]:
@@ -895,25 +895,27 @@ def _cover_palette(url: str) -> tuple[str, str]:
         except AttributeError:
             pixels = list(image.getdata())
         total_pixels = max(1, len(pixels))
+        white_pixels = 0
         chromatic_pixels = 0
         buckets: dict[int, float] = {}
         for r, g, b in pixels:
             hue, sat, val = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-            if sat < 0.12 or val < 0.12 or val > 0.995:
+            if val >= 0.85 and sat <= 0.16:
+                white_pixels += 1
+            if sat < 0.18 or val < 0.12 or val > 0.96:
                 continue
             chromatic_pixels += 1
             weight = sat * (0.35 + val)
             idx = int(hue * 36) % 36
             buckets[idx] = buckets.get(idx, 0.0) + weight
-        # Monochrome / B&W covers: never emit white fog; use warm charcoal-amber,
-        # while allowing delicate pastel line-art on white backgrounds (>= 0.5% chromatic pixels)
-        if buckets and (chromatic_pixels / total_pixels) >= 0.005:
+        # Predominantly white or monochrome/B&W covers: emit pure clean moonlight white (#CFD4DC), zero brown/red cast
+        if (white_pixels / total_pixels) < 0.55 and buckets and (chromatic_pixels / total_pixels) >= 0.05:
             idx = max(buckets, key=buckets.get)
             ar = ag = ab = 0.0
             count = 0.0
             for r, g, b in pixels:
                 hue, sat, val = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-                if sat < 0.12 or val < 0.12 or val > 0.995:
+                if sat < 0.18 or val < 0.12 or val > 0.96:
                     continue
                 if int(hue * 36) % 36 == idx:
                     ar += r
