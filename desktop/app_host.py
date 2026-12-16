@@ -871,14 +871,13 @@ async def save_playback_session(request: Request):
 
 
 WARM_FALLBACK_AMBIENT = "#5A4434"
-WARM_FALLBACK_ACCENT = "#D6C8BA"
 
 
 def _cover_palette(url: str) -> tuple[str, str]:
     cache = state.setdefault("cover_palettes", {})
     if url in cache:
         return cache[url]
-    color = WARM_FALLBACK_ACCENT
+    color = "#FFFFFF"
     ambient = WARM_FALLBACK_AMBIENT
     try:
         if not url.lower().startswith(("http://", "https://")):
@@ -923,18 +922,13 @@ def _cover_palette(url: str) -> tuple[str, str]:
             if count:
                 hue, sat, _ = colorsys.rgb_to_hsv(
                     ar / count / 255.0, ag / count / 255.0, ab / count / 255.0)
-                # Dusk melancholy filter: cap saturation (~32%), lower luminance, gentle warm bias
-                out_sat = min(0.32, max(0.14, sat * 0.38))
-                r, g, b = colorsys.hsv_to_rgb(hue, out_sat, 0.86)
-                # Mix 12% warm dusk ivory (235, 224, 212) so bright hues feel calm & filmic
-                wr = r * 255 * 0.88 + 235 * 0.12
-                wg = g * 255 * 0.88 + 224 * 0.12
-                wb = b * 255 * 0.88 + 212 * 0.12
-                color = "#%02X%02X%02X" % (round(wr), round(wg), round(wb))
+                out_sat = min(0.42, max(0.18, sat * 0.55))
+                r, g, b = colorsys.hsv_to_rgb(hue, out_sat, 0.97)
+                color = "#%02X%02X%02X" % (round(r * 255), round(g * 255), round(b * 255))
 
-                # Calibrated dusk ambient color (restrained saturation & deeper luminance)
-                amb_sat = min(0.40, max(0.20, sat * 0.48))
-                amb_val = 0.44 if (0.45 <= hue <= 0.68) else 0.48
+                # Calibrated rich velvety ambient color (no pale icy white glare)
+                amb_sat = min(0.56, max(0.28, sat * 0.68))
+                amb_val = 0.52 if (0.45 <= hue <= 0.68) else 0.58
                 ar2, ag2, ab2 = colorsys.hsv_to_rgb(hue, amb_sat, amb_val)
                 ambient = "#%02X%02X%02X" % (round(ar2 * 255), round(ag2 * 255), round(ab2 * 255))
     except Exception as exc:  # noqa: BLE001
