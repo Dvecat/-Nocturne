@@ -97,61 +97,62 @@ export const SourcePickerModal: React.FC<SourcePickerModalProps> = ({
               <span>可登录对应平台账号后重试</span>
             </div>
           ) : (
-            candidates.map((cand) => {
-              const isCurrentActual =
-                currentResolved &&
-                currentResolved.actualPlatform === cand.platform &&
-                currentResolved.actualTrackId === cand.id
-              const badgeText = cand.platform === 'netease' ? '网易' : 'QQ'
+            (() => {
+              const qualityTags = new Set(candidates.map((c) => c.qualityTag || ''))
+              const showQuality = qualityTags.size > 1
+              return candidates.map((cand) => {
+                const isCurrentActual =
+                  currentResolved &&
+                  currentResolved.actualPlatform === cand.platform &&
+                  currentResolved.actualTrackId === cand.id
+                const platformLabel = cand.platform === 'netease' ? '网易云音乐' : 'QQ 音乐'
 
-              return (
-                <button
-                  key={cand.uid}
-                  type="button"
-                  className={`candidate-item ${isCurrentActual ? 'is-selected' : ''}`}
-                  disabled={applyingUid !== null}
-                  onClick={() => void handleChoose(cand)}
-                >
-                  <div className="candidate-main">
-                    <div className="candidate-title-row">
-                      <span className="candidate-title">{cand.title}</span>
-                      <span className="candidate-pill">
-                        {badgeText}
-                        {cand.qualityTag ? ` · ${cand.qualityTag}` : ''}
+                return (
+                  <button
+                    key={cand.uid}
+                    type="button"
+                    className={`candidate-item ${isCurrentActual ? 'is-selected' : ''}`}
+                    disabled={applyingUid !== null}
+                    onClick={() => void handleChoose(cand)}
+                  >
+                    <div className="candidate-main">
+                      <div className="candidate-title-row">
+                        <span
+                          className={`candidate-dot candidate-dot--${cand.platform}`}
+                          title={platformLabel}
+                        />
+                        <span className="candidate-title">{cand.title}</span>
+                      </div>
+                      <div className="candidate-meta">
+                        {cand.artists.join(' / ')}
+                        {cand.album ? ` · ${cand.album}` : ''}
+                        {!cand.playable
+                          ? ' · 不可播放'
+                          : cand.previewOnly
+                            ? ' · 试听'
+                            : ''}
+                      </div>
+                    </div>
+
+                    <div className="candidate-right">
+                      {showQuality && cand.qualityTag && (
+                        <span className="candidate-quality">{cand.qualityTag}</span>
+                      )}
+                      <span className="candidate-duration">
+                        {formatDuration(cand.durationMs)}
                       </span>
+                      {applyingUid === cand.uid ? (
+                        <RefreshCw size={14} className="spin-anim" />
+                      ) : isCurrentActual ? (
+                        <Check size={14} className="candidate-check-icon" />
+                      ) : (
+                        <ArrowLeftRight size={13} className="candidate-swap-icon" />
+                      )}
                     </div>
-                    <div className="candidate-meta">
-                      {cand.artists.join(' / ')}
-                      {cand.album ? ` · 《${cand.album}》` : ''}
-                      {!cand.playable
-                        ? ' · 不可播放'
-                        : cand.previewOnly
-                          ? ' · 试听'
-                          : ' · 可播放'}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: 11,
-                        color: 'var(--text-muted)'
-                      }}
-                    >
-                      {formatDuration(cand.durationMs)}
-                    </span>
-                    {applyingUid === cand.uid ? (
-                      <RefreshCw size={14} className="spin-anim" />
-                    ) : isCurrentActual ? (
-                      <Check size={15} className="candidate-check-icon" />
-                    ) : (
-                      <ArrowLeftRight size={14} className="candidate-swap-icon" />
-                    )}
-                  </div>
-                </button>
-              )
-            })
+                  </button>
+                )
+              })
+            })()
           )}
         </div>
 
