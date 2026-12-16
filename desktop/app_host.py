@@ -870,7 +870,7 @@ async def save_playback_session(request: Request):
         return JSONResponse({"ok": False})
 
 
-WARM_FALLBACK_AMBIENT = "#5A4434"
+MOONLIGHT_FALLBACK_AMBIENT = "#8C909C"
 
 
 def _cover_palette(url: str) -> tuple[str, str]:
@@ -878,7 +878,7 @@ def _cover_palette(url: str) -> tuple[str, str]:
     if url in cache:
         return cache[url]
     color = "#FFFFFF"
-    ambient = WARM_FALLBACK_AMBIENT
+    ambient = MOONLIGHT_FALLBACK_AMBIENT
     try:
         if not url.lower().startswith(("http://", "https://")):
             raise ValueError("unsupported cover url")
