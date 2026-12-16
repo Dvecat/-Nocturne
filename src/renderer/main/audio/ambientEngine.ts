@@ -39,6 +39,18 @@ export class CleanAudioEngine {
   private currentPlatform: PlatformId = 'netease'
   private currentLevelGain = 1.0
   private graphReady = false
+  private fadingOut = false
+  private lastResumeAttempt = 0
+  private listenersBound = false
+
+  private tryRecoverAudioContext(): void {
+    if (!this.ctx || !this.audioEl || this.audioEl.paused) return
+    if (this.ctx.state === 'running') return
+    const now = performance.now()
+    if (now - this.lastResumeAttempt < 450) return
+    this.lastResumeAttempt = now
+    void this.ctx.resume().catch(() => {})
+  }
 
   private ensureGraph(): boolean {
     if (this.graphReady && this.ctx) {
@@ -104,6 +116,19 @@ export class CleanAudioEngine {
       this.pcmBuf = new Float32Array(new ArrayBuffer(analyser.fftSize * 4))
       this.graphReady = true
 
+      // Auto-recover if a fullscreen game or audio device switch suspends/interrupts AudioContext
+      ctx.addEventListener('statechange', () => {
+        if (this.audioEl && !this.audioEl.paused && ctx.state !== 'running') {
+          this.tryRecoverAudioContext()
+        }
+      })
+
+      if (!this.listenersBound) {
+        this.listenersBound = true
+        this.audioEl.addEventListener('playing', () => this.tryRecoverAudioContext())
+        document.addEventListener('visibilitychange', () => this.tryRecoverAudioContext())
+      }
+
       this.startLoudnessMonitor()
       return true
     } catch {
@@ -142,8 +167,18 @@ export class CleanAudioEngine {
       if (!this.graphReady || !this.ctx || !this.analyser || !this.trimGain || !this.pcmBuf) {
         return
       }
-      if (!this.audioEl || this.audioEl.paused || this.ctx.state !== 'running') {
+      if (!this.audioEl || this.audioEl.paused) {
         return
+      }
+      if (this.ctx.state !== 'running') {
+        this.tryRecoverAudioContext()
+        return
+      }
+      // Safety guard: never leave audio muted if a fullscreen game interrupted a fade ramp
+      if (!this.fadingOut && this.fadeGain && this.fadeGain.gain.value < 0.05) {
+        const now = this.ctx.currentTime
+        this.fadeGain.gain.cancelScheduledValues(now)
+        this.fadeGain.gain.setTargetAtTime(1.0, now, 0.05)
       }
       this.analyser.getFloatTimeDomainData(this.pcmBuf)
       let sumSq = 0
@@ -213,6 +248,7 @@ export class CleanAudioEngine {
    * Runs directly on the audio thread — never stalls when window is minimized/backgrounded.
    */
   public fadeInAudio(durationMs = 280): void {
+    this.fadingOut = false
     const ready = this.ensureGraph()
     if (ready && this.ctx && this.fadeGain) {
       if (this.ctx.state === 'suspended') {
@@ -243,13 +279,17 @@ export class CleanAudioEngine {
 
     const ready = this.ensureGraph()
     if (ready && this.ctx && this.fadeGain) {
+      this.fadingOut = true
       const now = this.ctx.currentTime
       const sec = Math.max(0.04, Math.min(0.35, durationMs / 1000))
       this.fadeGain.gain.cancelScheduledValues(now)
       this.fadeGain.gain.setValueAtTime(Math.max(0.001, this.fadeGain.gain.value), now)
       this.fadeGain.gain.linearRampToValueAtTime(0.001, now + sec)
       return new Promise((resolve) => {
-        window.setTimeout(resolve, Math.round(sec * 1000))
+        window.setTimeout(() => {
+          this.fadingOut = false
+          resolve()
+        }, Math.round(sec * 1000))
       })
     }
 

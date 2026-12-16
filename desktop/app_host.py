@@ -1039,10 +1039,29 @@ def main() -> None:
         _start_tray()
         threading.Thread(target=_hotkey_loop, name="hotkey", daemon=True).start()
 
+    def _disable_eco_qos() -> None:
+        # Opt out of Windows 11 Efficiency Mode (EcoQoS) so fullscreen games never starve audio proxy
+        try:
+            class _POWER_THROTTLING(ctypes.Structure):
+                _fields_ = [("Version", ctypes.c_ulong), ("ControlMask", ctypes.c_ulong), ("StateMask", ctypes.c_ulong)]
+            hproc = ctypes.windll.kernel32.GetCurrentProcess()
+            pt = _POWER_THROTTLING(1, 1, 0)  # PROCESS_POWER_THROTTLING_EXECUTION_SPEED = 1, State = 0 (off)
+            ctypes.windll.kernel32.SetProcessInformation(hproc, 4, ctypes.byref(pt), ctypes.sizeof(pt))
+            ctypes.windll.kernel32.SetPriorityClass(hproc, 0x00008000)  # ABOVE_NORMAL_PRIORITY_CLASS
+        except Exception:  # noqa: BLE001
+            pass
+
+    _disable_eco_qos()
     threading.Thread(target=_lyric_poller, daemon=True).start()
     existing_args = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "").strip()
-    bg_flags = "--disable-background-timer-throttling --disable-renderer-backgrounding"
-    if "--disable-background-timer-throttling" not in existing_args:
+    bg_flags = (
+        "--disable-background-timer-throttling "
+        "--disable-renderer-backgrounding "
+        "--disable-backgrounding-occluded-windows "
+        "--autoplay-policy=no-user-gesture-required "
+        "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling"
+    )
+    if "--disable-backgrounding-occluded-windows" not in existing_args:
         os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
             f"{existing_args} {bg_flags}".strip() if existing_args else bg_flags
         )
